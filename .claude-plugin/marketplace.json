@@ -1,0 +1,12 @@
+{
+  "name": "claude-sidebar-coach",
+  "owner": { "name": "Dustin Yuchen Teng" },
+  "description": "A side coach for people learning to work with Claude Code",
+  "plugins": [
+    {
+      "name": "sidebar-coach",
+      "source": "./plugins/sidebar-coach",
+      "description": "One-line hints above the prompt on three habits (give context, check before approving, write corrections back), fading after three hints"
+    }
+  ]
+}
