@@ -1,3 +1,6 @@
 # Written by the engine when it loads the mod; regenerated on every load.
 .claude-plugin/types/
 .DS_Store
+
+# Demo recordings: kept locally, too large for the public repo.
+demo/
