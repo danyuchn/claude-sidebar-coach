@@ -1,0 +1,85 @@
+import { expect, test } from 'claude-code/testing'
+
+import { DEFAULT_PACK } from '../packs/default'
+import { mergePacks, parsePack } from '../hooks/pack'
+import { layer } from './kit'
+
+const head = (id = 'p') => `---\npack: ${id}\n---\n`
+const ruleText = (id: string, name: string, hint: string, extra = '') => `## rule: ${id}\n- name: ${name}\n${extra}\n### criteria\nSome criteria for ${id}.\n\n### hint\n${hint}\n`
+
+test('the default pack parses cleanly into eight rules', () => {
+  const r = parsePack(DEFAULT_PACK, 'default')
+  expect(r.diagnostics).toEqual([])
+  expect(r.pack?.rules.map(x => x.id)).toEqual(['context', 'check', 'harness', 'sample', 'batch', 'restart', 'undo', 'plain'])
+  expect(r.pack?.metrics.length).toBe(8)
+  expect(r.pack?.about).toContain('beginner')
+})
+
+test('no front matter is fatal and never throws', () => {
+  const r = parsePack('## rule: x\n- name: X\n')
+  expect(r.pack).toBeNull()
+  expect(r.diagnostics[0]?.level).toBe('fatal')
+  expect(parsePack('').pack).toBeNull()
+  expect(parsePack(`${head('Bad Id')}## about\nhi\n`).diagnostics[0]?.level).toBe('fatal')
+})
+
+test('a rule missing its hint is dropped alone', () => {
+  const r = parsePack(`${head()}## rule: a\n- name: A\n### criteria\nc\n\n${ruleText('b', 'B', 'hint b')}`)
+  expect(r.pack?.rules.map(x => x.id)).toEqual(['b'])
+  expect(r.diagnostics.map(d => d.level)).toEqual(['error'])
+})
+
+test('a rule naming an unknown signal is dropped; a signal at the wrong stage too', () => {
+  const r = parsePack(`${head()}${ruleText('a', 'A', 'h', '- requires: ai_is_tired')}${ruleText('b', 'B', 'h', '- requires: claim_unverified')}${ruleText('c', 'C', 'h')}`)
+  expect(r.pack?.rules.map(x => x.id)).toEqual(['c'])
+  expect(r.diagnostics.filter(d => d.level === 'error').length).toBe(2)
+})
+
+test('a broken pattern is a warning and its line is gone', () => {
+  const r = parsePack(`${head()}${ruleText('a', 'A', 'h')}\n### keywords\n- flag: (unclosed\n- skip: ok\n`)
+  expect(r.pack?.rules[0]?.keywords?.flag).toEqual([])
+  expect(r.pack?.rules[0]?.keywords?.skip.length).toBe(1)
+  expect(r.diagnostics.map(d => d.level)).toEqual(['warn'])
+})
+
+test('{hint} expands into variant hints; unknown blocks warn', () => {
+  const r = parsePack(`${head()}${ruleText('a', 'A', '基本提示')}\n### variants\n- x: when x\n\n### hint: x\n{hint}（多一句）\n\n### colour\nred\n`)
+  expect(r.pack?.rules[0]?.hints.x).toBe('基本提示（多一句）')
+  expect(r.diagnostics.map(d => d.msg)).toEqual(['unknown block "### colour"'])
+})
+
+test('a metric with an unknown event is dropped', () => {
+  const r = parsePack(`${head()}## metric: m\n- label: M\n- formula: hint / nonsense\n\n## metric: ok\n- label: OK\n- formula: fixed / hint\n`)
+  expect(r.pack?.metrics.map(m => m.id)).toEqual(['ok'])
+  expect(r.diagnostics[0]?.msg).toContain('unknown event')
+})
+
+test('merge: a same-id rule replaces the whole rule, keywords and all', () => {
+  const eff = mergePacks([layer(DEFAULT_PACK), layer(`${head('mine')}${ruleText('check', '照你的閘門', '新的提示')}`, 'folder')])
+  const check = eff.rules.find(r => r.id === 'check')
+  expect(check?.name).toBe('照你的閘門')
+  expect(check?.keywords).toBeNull()
+  expect(check?.triggers).toEqual([])
+  expect(check?.from).toBe('mine')
+  expect(eff.rules.map(r => r.id).indexOf('check')).toBe(1)
+  expect(eff.stamp).toBe('default@1+mine@1')
+})
+
+test('merge: disable removes rules and metrics from lower layers', () => {
+  const eff = mergePacks([layer(DEFAULT_PACK), layer(`---\npack: mine\ndisable: [check, metric:amplification]\n---\n`, 'folder')])
+  expect(eff.rules.some(r => r.id === 'check')).toBe(false)
+  expect(eff.metrics.some(m => m.id === 'amplification')).toBe(false)
+  expect(eff.rules.length).toBe(7)
+})
+
+test('merge: a broken rule on top leaves the lower one in force', () => {
+  const eff = mergePacks([layer(DEFAULT_PACK), layer(`${head('mine')}## rule: check\n- name: 壞的\n`, 'folder')])
+  expect(eff.rules.find(r => r.id === 'check')?.from).toBe('default')
+  expect(eff.layers[1]?.diagnostics[0]?.level).toBe('error')
+})
+
+test('merge: a fatal default pack gives zero rules and does not throw', () => {
+  const eff = mergePacks([layer('not a pack')])
+  expect(eff.rules).toEqual([])
+  expect(eff.stamp).toBe('')
+})
