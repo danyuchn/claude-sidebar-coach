@@ -1,7 +1,7 @@
 {
   "name": "sidebar-coach",
-  "version": "1.0.0",
-  "description": "Side coach for learners: a one-line hint above the prompt on three sticking points (missing context, approving without checking, corrections not written back to the harness), fading after three hints.",
+  "version": "2.0.0",
+  "description": "Side coach for learners: a one-line hint above the prompt when a habit from class slips, a cheer when it is fixed, hints that fade to show what stuck, and a report for the teacher. Rules come from swappable markdown coaching packs.",
   "types": "./types/index.d.ts",
   "author": {
     "name": "Dustin Yuchen Teng"

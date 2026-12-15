@@ -6,7 +6,7 @@
     {
       "name": "sidebar-coach",
       "source": "./plugins/sidebar-coach",
-      "description": "One-line hints above the prompt on three habits (give context, check before approving, write corrections back), fading after three hints"
+      "description": "One-line hints above the prompt from swappable coaching packs, fading to show what stuck, with a report for the teacher"
     }
   ]
 }
