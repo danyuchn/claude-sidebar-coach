@@ -106,7 +106,7 @@ Measured with v1 (three rules) over 25 calls (December 2026):
 | Stage 1 | about 100 / 1,300 tokens | a few tokens | 0.8–1.7 s |
 | Stage 2 (low effort) | about 280 / 3,400 tokens | about 155 tokens | 2.0–2.7 s |
 
-At API list prices that is about US$0.0002 per message. The v2 default pack has eight rules, so its guide is about 1.6 times as long, mostly served from the cache. The last line of `/coach` shows your actual usage.
+At API list prices that is about US$0.0002 per message. The v2 default pack has eight rules, so its guide is about 1.6 times as long, mostly served from the cache. The "data quality" section of `/coach report` shows your actual usage.
 
 ## Privacy
 
