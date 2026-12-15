@@ -3,6 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import { DEFAULT_PACK } from '../packs/default'
 import { mergePacks, parsePack } from '../hooks/pack'
 import { layer } from './kit'
+import { TEMPLATE_PACK } from './template.gen'
 
 const head = (id = 'p') => `---\npack: ${id}\n---\n`
 const ruleText = (id: string, name: string, hint: string, extra = '') => `## rule: ${id}\n- name: ${name}\n${extra}\n### criteria\nSome criteria for ${id}.\n\n### hint\n${hint}\n`
@@ -82,4 +83,14 @@ test('merge: a fatal default pack gives zero rules and does not throw', () => {
   const eff = mergePacks([layer('not a pack')])
   expect(eff.rules).toEqual([])
   expect(eff.stamp).toBe('')
+})
+
+test('the coach.md template parses and shows disable, an override and a new rule', () => {
+  const r = parsePack(TEMPLATE_PACK, 'template')
+  expect(r.diagnostics).toEqual([])
+  const eff = mergePacks([layer(DEFAULT_PACK), layer(TEMPLATE_PACK, 'folder')])
+  expect(eff.rules.some(x => x.id === 'batch')).toBe(false)
+  expect(eff.rules.find(x => x.id === 'check')?.from).toBe('my-coach')
+  expect(eff.rules.find(x => x.id === 'source')?.from).toBe('my-coach')
+  expect(eff.rules.length).toBe(8)
 })
