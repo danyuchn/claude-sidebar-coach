@@ -12,7 +12,7 @@ test('the default pack parses cleanly into eight rules', () => {
   const r = parsePack(DEFAULT_PACK, 'default')
   expect(r.diagnostics).toEqual([])
   expect(r.pack?.rules.map(x => x.id)).toEqual(['context', 'check', 'harness', 'sample', 'batch', 'restart', 'undo', 'plain'])
-  expect(r.pack?.metrics.length).toBe(8)
+  expect(r.pack?.metrics.length).toBe(9)
   expect(r.pack?.about).toContain('beginner')
 })
 

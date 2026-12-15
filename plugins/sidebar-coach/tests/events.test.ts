@@ -24,15 +24,18 @@ test('summary counts each outcome and never holds prompt text', () => {
     NOW,
   )
   expect(text).toContain('交代脈絡：提示 1、提示後改正 1')
-  expect(text).toContain('先看再放行：提示 0、提示後改正 0、提示後沒改 0、撤提示後自己做到 1')
-  expect(text).toContain('haiku 判斷 2 次')
-  expect(text).toContain('耗時 1.5 秒')
+  expect(text).toContain('先看再放行：提示 0、提示後改正 0、提示後沒改 0、不再提醒後自己做到 1')
+  expect(text).not.toContain('haiku')
 })
 
-test('the summary still reports haiku usage before any event', () => {
-  const text = summarize([], { calls: 3, stage2: 3, input: 600, cacheRead: 9000, cacheWrite: 0, output: 120, fallbacks: 0, ms: 0 }, eff, [], NOW)
+test('haiku usage goes to the teacher report, not the learner summary', () => {
+  const usage = { calls: 3, stage2: 3, input: 600, cacheRead: 9000, cacheWrite: 0, output: 120, fallbacks: 0, ms: 4500 }
+  const text = summarize([], usage, eff, [], NOW)
   expect(text).toContain('還沒有提示或改正')
-  expect(text).toContain('haiku 判斷 3 次')
+  expect(text).not.toContain('haiku')
+  const md = report([], usage, eff, NOW, { from: NOW - 27 * DAY, to: NOW, diagnostics: [] })
+  expect(md).toContain('haiku 判斷 3 次')
+  expect(md).toContain('耗時 1.5 秒')
   expect(summarize([], emptyUsage(), eff, [], NOW)).toBe('側欄教練：還沒有紀錄。')
 })
 
@@ -84,6 +87,8 @@ test('trend compares the last seven days with the seven before', () => {
 test('the teacher report answers the four questions and holds no paths', () => {
   const events: StoredEvent[] = [
     ev({ ev: 'session', packs: 'default@1', s: 'abc123' }, 3),
+    ev({ ev: 'session', packs: 'default@1', s: 'abc123' }, 3), // a hot reload, same session
+    ev({ ev: 'tip', rule: 'plain' }, 3),
     ev({ ev: 'prompt', len: 12, gap: 3, via: 'haiku', corr: false, cls: null }, 3),
     ev({ ev: 'turn', tools: 3, changed: true, verified: false, err: 0, abort: false }, 3),
     ev({ ev: 'hint', rule: 'check', via: 'haiku' }, 3),
@@ -97,5 +102,8 @@ test('the teacher report answers the four questions and holds no paths', () => {
   expect(md).toContain('最穩：交代脈絡（做到率 100%')
   expect(md).toContain('靜音 「先看再放行」 7 天')
   expect(md).toContain('"hint|check":1')
+  expect(md).toContain('| 看不懂就叫它白話 | default | 一次性小提示，出現 1 次 |')
+  expect(md).toContain('（越低越好）')
+  expect(summarize(events, emptyUsage(), eff, [], NOW)).toContain('看不懂就叫它白話：一次性小提示，出現過 1 次')
   expect(md).not.toMatch(/\/Users\/|[A-Za-z]:\\/)
 })

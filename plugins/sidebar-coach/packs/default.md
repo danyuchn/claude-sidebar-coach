@@ -252,6 +252,7 @@ LATEST says the learner does not understand the AI's last answer ("看不懂", "
 - formula: (good + self) / (good + self + hint + silent)
 - format: percent
 - better: high
+- note: 遇到這個情境時，沒等教練提醒就自己做到的比例
 
 ## metric: rework_rate
 - label: 返工率
@@ -265,26 +266,37 @@ LATEST says the learner does not understand the AI's last answer ("看不懂", "
 - formula: turn.verified / turn.changed
 - format: percent
 - better: high
+- note: AI 改了檔案的回合裡，有實際打開、跑過或查過結果的比例
 
 ## metric: amplification
 - label: 放大倍率
 - formula: turn.tools / prompt
 - note: 你講一句話，AI 平均動手幾次
 
+## metric: harness_updates
+- label: 說明書更新次數
+- formula: turn.harness
+- format: count
+- better: high
+- note: AI 把你的偏好或規則寫進 CLAUDE.md、規則檔或記憶的次數；說明書越長越懂你
+
 ## metric: correction_rate
 - label: 糾正頻率
 - formula: prompt.corr / prompt
 - format: percent
 - better: low
+- note: 你的訊息裡，在糾正 AI 同一類錯的比例；偏高代表該把那個偏好寫進說明書
 
 ## metric: tool_error_share
 - label: 工具出錯比例
 - formula: turn.err / turn.tools
 - format: percent
 - better: low
+- note: AI 動手的次數裡，指令或工具出錯的比例
 
 ## metric: interrupt_rate
 - label: 中斷比例
 - formula: turn.abort / turn
 - format: percent
 - better: low
+- note: AI 做到一半被你按停的比例；偏高代表開工前沒講清楚

@@ -245,21 +245,26 @@ const count = (events: StoredEvent[], ev: string, rule?: RuleId) => events.filte
 function ruleRows(events: StoredEvent[], eff: Effective): { id: RuleId; name: string; from: string }[] {
   const rows = eff.rules.map(r => ({ id: r.id, name: r.name, from: r.from }))
   for (const e of events) {
-    if (typeof e.rule === 'string' && !rows.some(r => r.id === e.rule)) rows.push({ id: e.rule, name: e.rule, from: '' })
+    if (typeof e.rule === 'string' && !rows.some(r => r.id === e.rule)) rows.push({ id: e.rule, name: `${e.rule}（目前的教練包沒有這條）`, from: '' })
   }
   return rows
 }
 
+const isTip = (eff: Effective, id: RuleId) => eff.rules.find(r => r.id === id)?.kind === 'tip'
+
 function detailLine(name: string, events: StoredEvent[], id: RuleId): string {
   const n = (ev: string) => count(events, ev, id)
+  if (n('tip') > 0 && n('hint') + n('good') + n('self') === 0) return `${name}：一次性小提示，出現過 ${n('tip')} 次`
   const fadedSilent = events.filter(e => e.ev === 'silent' && e.rule === id && e.why === 'faded').length
-  return `${name}：提示 ${n('hint')}、提示後改正 ${n('fixed')}、提示後沒改 ${n('ignored')}、撤提示後自己做到 ${n('self')}、撤提示後沒做到 ${fadedSilent}、平常就做到 ${n('good')}`
+  return `${name}：提示 ${n('hint')}、提示後改正 ${n('fixed')}、提示後沒改 ${n('ignored')}、不再提醒後自己做到 ${n('self')}、不再提醒後沒做到 ${fadedSilent}、平常就做到 ${n('good')}`
 }
 
 function usageLine(usage: UsageTotals): string {
   const avg = (x: number) => Math.round(x / usage.calls)
   return `haiku 判斷 ${usage.calls} 次（第二段 ${usage.stage2} 次、改用關鍵字 ${usage.fallbacks} 次）；每次平均輸入 ${avg(usage.input)}＋快取讀 ${avg(usage.cacheRead)}＋快取寫 ${avg(usage.cacheWrite)} token、輸出 ${avg(usage.output)} token、耗時 ${((usage.ms ?? 0) / usage.calls / 1000).toFixed(1)} 秒（背景跑，不擋學員）`
 }
+
+const betterText = (m: Metric) => (m.better ? `（越${m.better === 'high' ? '高' : '低'}越好）` : '')
 
 const PRIVACY_LINE = '（只記規則與結果，不記你打的字）'
 
@@ -283,6 +288,10 @@ export function summarize(events: StoredEvent[], usage: UsageTotals, eff: Effect
     const head = headline(eff)
     if (head) {
       for (const r of rows) {
+        if (isTip(eff, r.id)) {
+          lines.push(`· ${r.name}：一次性小提示，出現過 ${count(events, 'tip', r.id)} 次`)
+          continue
+        }
         const res = evalMetric(head, events, r.id)
         const st = statusOf(head, res)
         if (st === 'few') {
@@ -297,7 +306,7 @@ export function summarize(events: StoredEvent[], usage: UsageTotals, eff: Effect
     }
     for (const m of eff.metrics.filter(x => x.per === 'all')) {
       const res = evalMetric(m, events)
-      if (!enough(m, res)) continue
+      if (!enough(m, res) || (m.format === 'count' && !res.value)) continue
       lines.push(`${m.label} ${formatValue(m, res.value)}${m.note ? `：${m.note}` : ''}`)
     }
     if (rows.length) {
@@ -310,7 +319,6 @@ export function summarize(events: StoredEvent[], usage: UsageTotals, eff: Effect
     lines.push(`目前設定：${names.join('、')} 先不提醒`)
   }
   if (eff.stamp) lines.push(`套用：${eff.stamp.split('+').join(' ＋ ')}`)
-  if (usage.calls > 0) lines.push(usageLine(usage))
   lines.push(PRIVACY_LINE)
   return lines.join('\n')
 }
@@ -328,7 +336,8 @@ export function report(events: StoredEvent[], usage: UsageTotals, eff: Effective
   })
   // A day counts as used when the learner sent a message or the AI took a turn.
   const days = [...new Set(inRange.filter(e => e.ev === 'prompt' || e.ev === 'turn').map(dayOf))].sort()
-  const sessions = new Set(inRange.filter(e => e.ev === 'session').map(e => `${e.s}|${e.t}`)).size
+  // A reload writes another session event under the same session id: count ids, not events.
+  const sessions = new Set(inRange.filter(e => e.ev === 'session').map(e => (e.s ? String(e.s) : e.t))).size
   const turns = count(inRange, 'turn')
   const head = headline(eff)
   const rows = ruleRows(inRange, eff)
@@ -392,6 +401,10 @@ export function report(events: StoredEvent[], usage: UsageTotals, eff: Effective
   )
   for (const r of ordered) {
     const n = (ev: string) => count(inRange, ev, r.id)
+    if (isTip(eff, r.id)) {
+      out.push(`| ${r.name} | ${r.from || '—'} | 一次性小提示，出現 ${n('tip')} 次 |${' — |'.repeat(5 + ruleMetrics.length)} — | — |`)
+      continue
+    }
     const met = n('good') + n('self') + n('hint') + n('silent')
     const cells = ruleMetrics.map(m => {
       const res = evalMetric(m, inRange, r.id)
@@ -410,7 +423,7 @@ export function report(events: StoredEvent[], usage: UsageTotals, eff: Effective
   for (const m of eff.metrics.filter(x => x.per === 'all')) {
     const res = evalMetric(m, inRange)
     const tr = trend(m, inRange, now)
-    out.push(`| ${m.label} | ${enough(m, res) ? formatValue(m, res.value) : '樣本不足'} | ${tr ? `${tr.before} → ${tr.recent} ${tr.arrow}` : '—'} | ${m.note || ''} |`)
+    out.push(`| ${m.label} | ${enough(m, res) ? formatValue(m, res.value) : '樣本不足'} | ${tr ? `${tr.before} → ${tr.recent} ${tr.arrow}` : '—'} | ${m.note || ''}${betterText(m)} |`)
   }
   out.push('')
 
@@ -437,6 +450,7 @@ export function report(events: StoredEvent[], usage: UsageTotals, eff: Effective
   const viaKeyword = inRange.filter(e => e.ev === 'prompt' && e.via === 'keyword').length
   const judged = viaHaiku + viaKeyword
   out.push(`- 模型判讀 ${viaHaiku} 次、關鍵字備援 ${viaKeyword} 次${judged ? `（${((viaKeyword / judged) * 100).toFixed(1)}%）` : ''}`)
+  if (usage.calls > 0) out.push(`- ${usageLine(usage)}`)
   const problems = opts.diagnostics.filter(d => d.level !== 'warn')
   out.push(`- 包載入問題：${problems.length ? '' : '無'}`)
   for (const d of problems) out.push(`  - ${d.where}：${d.msg}`)
