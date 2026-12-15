@@ -215,6 +215,9 @@ They started over, opened a new conversation, or asked the AI to summarise what 
 - triggers: ai_irreversible
 - max_hints: 1
 
+### fixed
+They asked what exactly was deleted, pushed or sent, asked for a backup or a way back, or asked the AI to undo it.
+
 ### well
 Before asking for something hard to undo (deleting, pushing, sending, publishing), the learner asked the AI to show the list first or to make a backup.
 
