@@ -88,7 +88,7 @@ export function readOp(text: string, allIds: RuleId[]): Op | null {
     const op = OPS.find(o => o === raw.op)
     if (!op) return null
     const rules = Array.isArray(raw.rules) ? raw.rules.filter((x): x is string => typeof x === 'string' && allIds.includes(x)) : []
-    const days = typeof raw.days === 'number' && Number.isFinite(raw.days) ? raw.days : 0
+    const days = typeof raw.days === 'number' && Number.isFinite(raw.days) ? Math.min(MAX_DAYS, Math.max(0, Math.round(raw.days))) : 0
     return { op, rules: [...new Set(rules)], days }
   } catch {
     return null
@@ -114,8 +114,8 @@ ${eff.rules.map(r => `- ${r.id} — ${r.name}`).join('\n')}`
     required: ['op', 'rules', 'days'],
     properties: {
       op: { type: 'string', enum: [...OPS] },
-      rules: ids.length ? { type: 'array', items: { type: 'string', enum: ids } } : { type: 'array', items: { type: 'string' }, maxItems: 0 },
-      days: { type: 'integer', minimum: 0, maximum: MAX_DAYS },
+      rules: ids.length ? { type: 'array', items: { type: 'string', enum: ids } } : { type: 'array', items: { type: 'string' } },
+      days: { type: 'integer' }, // the API refuses minimum/maximum here; readOp clamps
     },
   }
   return { system, schema }
