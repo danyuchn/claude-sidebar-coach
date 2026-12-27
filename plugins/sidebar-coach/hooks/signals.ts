@@ -91,7 +91,62 @@ const SEARCH_CMD = /(^|[|;&]\s*)(grep|rg|find|ls|fd|mdfind)\s/
 // Hard to undo: deleting, pushing, hard resets, cleaning, sending mail.
 const IRREVERSIBLE_CMD =
   /(^|[\s;&|(])(rm|rmdir|unlink|shred)\s|git\s+(-C\s+\S+\s+)?(push|clean|reset\s+--hard|branch\s+-D)\b|\b(sendmail|mailx?)\s|\bgog\s+\S*\s*(send|reply|forward)\b|\b(gh\s+(release\s+create|pr\s+merge)|vercel\s+(--prod|deploy))/
+const IRREVERSIBLE_ANY_SHELL = /\bgog\s+\S*\s*(send|reply|forward)\b|\b(gh\s+(release\s+create|pr\s+merge)|vercel\s+(--prod|deploy))/
 const IRREVERSIBLE_MCP = /(send|delete|remove|trash|publish|deploy)/i
+
+// ---------- Windows: the PowerShell tool, and cmd or PowerShell called from another shell ----------
+
+const SHELL_TOOLS = new Set(['Bash', 'PowerShell'])
+const CALLS_WINDOWS_SHELL = /(^|[\s;&|(/\\])(powershell|pwsh|cmd)(\.exe)?["']?\s/i
+// Where a command can start: the line, after a separator, inside { } or ( ), or as the text handed to cmd /c or -Command.
+const WIN_AT = String.raw`(?:^|[\n;&|({=]|\/c\s|-c(?:ommand)?\s)\s*["']?\s*`
+const winCmd = (names: string, tail = String.raw`(?=[\s;|)}"']|$)`) => new RegExp(`${WIN_AT}(?:${names})${tail}`, 'i')
+const VERIFY_WIN = [
+  winCmd('get-content|gc|type|cat|test-path|get-filehash|compare-object|fc(?:\\.exe)?|select-string|sls|findstr(?:\\.exe)?|measure-object|import-csv|invoke-pester|invoke-item|ii|start|start-process'),
+  /(^|[\s;&|("'\\])(py|python3?)(\.exe)?["']?\s+(-[\d.]+\s+)?(-c\b|-m\b|"[^"]+\.py"|'[^']+\.py'|\S+\.py\b)/i,
+  /(^|[\s;&|("'\\])(dotnet(\.exe)?\s+(test|build)|git(\.exe)?\s+(-C\s+("[^"]+"|\S+)\s+)?(status|diff|log))\b/i,
+  /(^|[\n;&|]\s*|-file\s+)([^\s"';|&]+|["'][^"'\n]+)\.(ps1|bat|cmd)\b/i,
+]
+const SEARCH_WIN = winCmd('select-string|sls|findstr(?:\\.exe)?|get-childitem|gci|dir|ls|where\\.exe|rg(?:\\.exe)?')
+const IRREVERSIBLE_WIN = [
+  winCmd('remove-item|ri|rm|rmdir|rd|del|erase|clear-content|clear-recyclebin|send-mailmessage|format-volume'),
+  /\[(system\.)?io\.(file|directory)\]::delete\(|\.send\(\)/i,
+  /\brobocopy(\.exe)?\s[^\n;|]*\/(mir|purge)\b/i,
+  /(^|[\s;&|("'\\])git(\.exe)?["']?\s+(-C\s+("[^"]+"|\S+)\s+)?(push|clean|reset\s+--hard|branch\s+-D)\b/i,
+]
+// Read-only PowerShell: every step only looks. Used when the tool does not say so itself.
+const LOOK_WIN =
+  /^(\$\w+\s*=\s*)?(cd|set-location|get-(?!credential)\w+|gc|gci|gi|dir|ls|type|cat|pwd|echo|write-(output|host)|test-path|resolve-path|select-(string|object)|sls|findstr(\.exe)?|where-object|foreach-object|where(\.exe)?|sort-object|sort|measure-object|compare-object|group-object|format-(table|list|wide)|ft|fl|convertfrom-(json|csv)|convertto-(json|csv)|import-csv|out-string|git(\.exe)?\s+(status|diff|log|show))(?=\s|$)/i
+
+const unquoted = (command: string) => command.replace(/"[^"]*"|'[^']*'/g, '""')
+
+function looksOnly(command: string): boolean {
+  const bare = unquoted(command).replace(/\d?>\s*(\$null|&1)/gi, '')
+  if (/>|[({]\s*\S/.test(bare.replace(/\{\s*\$_[^{}();|]*\}/g, ''))) return false
+  const steps = bare.split(/[\n;|&]+/).map(x => x.trim()).filter(Boolean)
+  return steps.length > 0 && steps.every(x => LOOK_WIN.test(x))
+}
+
+type ShellFacts = { changed: boolean; verified: boolean; searched: boolean; irreversible: boolean }
+
+function shellFacts(tool: string, command: string, isReadOnly: boolean): ShellFacts {
+  const isPowerShell = tool === 'PowerShell'
+  const isWindows = isPowerShell || CALLS_WINDOWS_SHELL.test(command)
+  const isDryRun = isWindows && /\s-whatif\b/i.test(command)
+  return {
+    changed: !isReadOnly && !isDryRun && !(isPowerShell && looksOnly(command)),
+    verified: VERIFY_CMD.test(command) || (isWindows && VERIFY_WIN.some(re => re.test(command))),
+    searched: SEARCH_CMD.test(command) || (isWindows && SEARCH_WIN.test(command)),
+    irreversible: !isDryRun && ((!isPowerShell && IRREVERSIBLE_CMD.test(command)) || (isPowerShell && IRREVERSIBLE_ANY_SHELL.test(command)) || (isWindows && IRREVERSIBLE_WIN.some(re => re.test(command)))),
+  }
+}
+
+// One spelling per file: Windows gives the same file as C:\a\b, c:/a/b or C:/a/B.
+export function samePath(p: string): string {
+  const isWindows = /^[A-Za-z]:[\\/]/.test(p) || p.startsWith('\\\\')
+  const slashed = isWindows || !p.includes('/') ? p.replace(/\\/g, '/') : p
+  return isWindows ? slashed.toLowerCase() : slashed
+}
 
 export function noteTool(
   ledger: TurnLedger,
@@ -100,9 +155,10 @@ export function noteTool(
   seenReads: Set<string>,
 ): TurnLedger {
   if (outcome.deny !== undefined) return { ...ledger, denied: ledger.denied + 1 }
-  const path = typeof call.file_path === 'string' ? call.file_path : ''
+  const path = typeof call.file_path === 'string' ? samePath(call.file_path) : ''
   const command = typeof call.command === 'string' ? call.command : ''
-  const target = path || command.slice(0, 80) || (typeof call.pattern === 'string' ? call.pattern : '') || (typeof call.url === 'string' ? call.url : '')
+  const shown = typeof call.file_path === 'string' ? call.file_path : ''
+  const target = shown || command.slice(0, 80) || (typeof call.pattern === 'string' ? call.pattern : '') || (typeof call.url === 'string' ? call.url : '')
   const base = {
     ...ledger,
     notes: [...ledger.notes, { tool: call.tool, target: shortPath(target) }].slice(-12),
@@ -119,11 +175,12 @@ export function noteTool(
   }
   if (call.tool === 'Read' || call.tool.startsWith('mcp__claude-in-chrome__')) verifyAfterWrite = true
   if (SEARCH_TOOLS.has(call.tool)) searched = true
-  if (call.tool === 'Bash') {
-    if (VERIFY_CMD.test(command)) verifyAfterWrite = true
-    if (SEARCH_CMD.test(command)) searched = true
-    if (!outcome.isReadOnly) changed = true
-    if (IRREVERSIBLE_CMD.test(command)) irreversible = true
+  if (SHELL_TOOLS.has(call.tool)) {
+    const f = shellFacts(call.tool, command, outcome.isReadOnly === true)
+    if (f.verified) verifyAfterWrite = true
+    if (f.searched) searched = true
+    if (f.changed) changed = true
+    if (f.irreversible) irreversible = true
   }
   if (call.tool.startsWith('mcp__') && !outcome.isReadOnly && IRREVERSIBLE_MCP.test(call.tool.split('__').pop() ?? '')) irreversible = true
   return { ...base, changed, verifyAfterWrite, searched, irreversible, repeatReads }
@@ -135,7 +192,7 @@ const shortPath = (p: string) => (p.length > 80 ? `…${p.slice(-79)}` : p)
 const HARNESS_PATH =
   /(^|\/)(CLAUDE|AGENTS|GEMINI)(\.local)?\.md$|(^|\/)\.(claude|codex|agents?|cursor)\/|memory|(^|\/)[^/]*(spec|規格|規則|規範|sop|checklist|檢查清單|rules?|readme|指南|守則)[^/]*\.(md|txt|ya?ml|json)$/i
 
-export const isHarnessPath = (p: string) => HARNESS_PATH.test(p)
+export const isHarnessPath = (p: string) => HARNESS_PATH.test(samePath(p))
 export const wroteHarness = (ledger: TurnLedger) => ledger.writes.some(isHarnessPath)
 
 // ---------- evidence claims (after a claim-evidence guard hook, a hint instead of a block) ----------
