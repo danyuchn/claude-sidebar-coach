@@ -119,12 +119,13 @@ export function withTopic(j: Judge): Judge {
 }
 
 // The model's phrase, held to what the learner was promised: short, one line, nothing that looks like
-// an address, a path, a link or a number. Anything else is dropped whole rather than trimmed.
+// an address, a path, a file name or a long number (6+ digits: a phone, an account). A year, a quarter
+// or a version is fine. Anything else is dropped whole rather than trimmed.
 const TOPIC_CHARS = 40
 export function cleanTopic(v: unknown): string {
   if (typeof v !== 'string') return ''
   const t = v.replace(/\s+/g, ' ').replace(/[|`<>]/g, '').trim()
-  if (t.length === 0 || t.length > TOPIC_CHARS || /[@\\/]|\d|\.\w{2,}\b/.test(t)) return ''
+  if (t.length === 0 || t.length > TOPIC_CHARS || /[@\\/]|\d{6,}|\.[A-Za-z]\w+\b/.test(t)) return ''
   return t
 }
 

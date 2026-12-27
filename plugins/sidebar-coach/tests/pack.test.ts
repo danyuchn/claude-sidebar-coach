@@ -99,12 +99,12 @@ test('the coach.md template parses and shows disable, an override and a new rule
 
 const advanced = () => mergePacks([layer(DEFAULT_PACK), layer(ADVANCED_PACK, 'installed')])
 
-test('the advanced pack parses cleanly: two overrides, six new rules, three beginner rules off', () => {
+test('the advanced pack parses cleanly: two overrides, six new rules, every default rule kept', () => {
   const r = parsePack(ADVANCED_PACK, 'advanced')
   expect(r.diagnostics).toEqual([])
   expect(r.pack?.rules.map(x => x.id)).toEqual(['context', 'options', 'check', 'bundle', 'autorun', 'rulebook', 'prune', 'status'])
   const eff = advanced()
-  expect(eff.rules.map(x => x.id).sort()).toEqual(['autorun', 'batch', 'bundle', 'check', 'context', 'harness', 'options', 'prune', 'rulebook', 'status', 'undo'])
+  expect(eff.rules.map(x => x.id).sort()).toEqual(['autorun', 'batch', 'bundle', 'check', 'context', 'harness', 'options', 'plain', 'prune', 'restart', 'rulebook', 'sample', 'status', 'undo'])
   expect(eff.rules.find(x => x.id === 'check')?.from).toBe('advanced')
   for (const x of r.pack?.rules ?? []) if (!x.cheer || !x.well || !x.fixed || !x.examples) throw new Error(`${x.id} is missing a block`)
 })
@@ -123,5 +123,7 @@ test('the advanced pack also works on keywords alone', () => {
   expect(flags('我好像有設過備份，忘了，你就再設一個', { ai_changed: true })).toEqual(['status'])
   expect(flags('好，下一件', { ai_changed: true, quick_reply: true, ai_irreversible: true })).toEqual(['check'])
   expect(flags('好，下一件', { ai_changed: true, quick_reply: true })).toEqual([])
-  expect(flags('好，再來幫我看下一封信', { ai_changed: true, harness_written: true })).toEqual(['rulebook'])
+  expect(flags('好，再來幫我看下一封信', { ai_changed: true, harness_written: true, quick_reply: true })).toEqual(['rulebook'])
+  expect(flags('好，再來幫我看下一封信', { ai_changed: true, harness_written: true })).toEqual([])
+  expect(flags('先設成每天早上跑，我看三天的結果再決定要不要留', { ai_changed: true })).toEqual([])
 })

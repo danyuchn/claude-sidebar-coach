@@ -71,7 +71,7 @@ The report ends with a JSON block in a fixed shape: the same keys whatever pack 
 
 Start from [`plugins/sidebar-coach/packs/template.md`](plugins/sidebar-coach/packs/template.md): copy it, rename it `coach.md`, and follow the notes inside. It shows the three things a pack does: switch off a default rule, replace one, and add one. The full default pack, [`packs/default.md`](plugins/sidebar-coach/packs/default.md), is a worked example.
 
-If you already work with AI every day and the default hints feel too basic, install [`packs/advanced.md`](plugins/sidebar-coach/packs/advanced.md) (`/coach install` and the file's path). It watches eight things: stating the end state and what counts as done, looking at a few finished versions when you cannot name your standard, stopping only for what cannot be taken back, carving one-way steps out of a blanket go-ahead, accepting a run before scheduling it, reading what the AI wrote into your instruction files, cutting rules before adding one, and asking how things stand before deciding.
+If you already work with AI every day and the default hints feel too basic, install [`packs/advanced.md`](plugins/sidebar-coach/packs/advanced.md) (`/coach install` and the file's path). It goes on top of the default pack, whose hints all stay, and watches eight more things (two of them replace the default context and check rules): stating the end state and what counts as done, looking at a few finished versions when you cannot name your standard, stopping only for what cannot be taken back, carving one-way steps out of a blanket go-ahead, accepting a run before scheduling it, reading what the AI wrote into your instruction files, revising the rule already there before adding another, and asking how things stand before deciding.
 
 Each rule is mostly four parts:
 
@@ -116,7 +116,7 @@ At API list prices that is about US$0.0002 per message. The v2 default pack has 
 ## Privacy
 
 - The record holds rule ids, outcomes (hint, fixed, not fixed, missed while hints were off, did it unprompted), counts and times. Never your text, the AI's answers, file paths or commands.
-- The one exception is yours to turn on: after `/coach topics on`, each sticking point also keeps one phrase written by the model. It is told to leave out names, companies, files and numbers, and a phrase that looks like a path, an address or a figure is dropped whole; the model can still slip, so read the report before you hand it over.
+- The one exception is yours to turn on: after `/coach topics on`, each sticking point also keeps one phrase written by the model. It is told to leave out names, companies, files and numbers, and a phrase that looks like a path, an address, a file name or a long number such as a phone is dropped whole; the model can still slip, so read the report before you hand it over.
 - The report is written only to your own computer; you decide whether to give it to your teacher.
 - A `coach.md` your teacher writes for you is read only on your computer and uploaded nowhere. Its rule descriptions do travel with each judgement to Haiku, the same way your conversation does.
 - `/coach reset` clears the record.

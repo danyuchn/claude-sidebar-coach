@@ -3,19 +3,17 @@ pack: advanced
 name: 進階教練包
 version: 1
 vocab: 1
-disable: [plain, sample, restart]
 ---
 
 這份給已經每天用 AI 做事的人。安裝：在 Claude Code 裡打 /coach install 加上這個檔案的路徑。
 
-和預設包的差別：
+這份疊在預設包上面，預設的提醒都還在。多了或換了這些：
 - 「交代脈絡」換成「講終點和合格條件」。
 - 「先看再放行」換成「收不回來的才停下來看」：改得回來的事放手讓它做，不再每次提醒。
 - 新增六條：說不出標準時怎麼辦、混在一起的授權、排程、說明書被改、規則越加越多、搞不清現況。
-- 關掉三條初學者的提醒（看不懂就叫它白話、小樣本先試、繞圈就重開）。想留著，就把它從上面 disable 那一行刪掉。
 
 ## about
-The learner already uses an AI agent for real work every day and no longer needs beginner reminders. The habits below come from what their teacher, Dustin, still corrects at this stage: judging a result when they cannot yet say what good looks like, keeping their instruction files lean, and handing over decisions without handing over the ones that cannot be taken back. A one-way door is something that cannot be taken back: sending or publishing to other people, money, deleting without a backup, permissions, a system other people rely on. Everything else is a two-way door, and letting the AI do it without looking is right, not a slip.
+The learner already uses an AI agent for real work every day. The habits this pack adds come from what their teacher, Dustin, still corrects at this stage: judging a result when they cannot yet say what good looks like, keeping their instruction files lean, and handing over decisions without handing over the ones that cannot be taken back. A one-way door is something that cannot be taken back: sending or publishing to other people, money, deleting without a backup, permissions, a system other people rely on. Everything else is a two-way door, and letting the AI do it without looking is right, not a slip.
 
 ## rule: context
 - name: 講終點和合格條件
@@ -176,45 +174,47 @@ Gave a wide go-ahead and carved out the one-way steps in the same message, with 
 
 ### criteria
 Dustin: "你驗收通過再去設排程，因為如果沒通過就排程，那代表流程有問題" / "一開始可以先設每一天一次，跑了五六輪都很穩定，再把頻率變緊".
-Sticking point: LATEST asks to make something run by itself (a schedule, a trigger, an automatic reply, a loop), and either nothing in the recent messages shows a run by hand that the learner accepted, or LATEST says nothing about how a failure would reach the learner.
+Sticking point: LATEST asks to make something run by itself (a schedule, a trigger, an automatic reply, a loop) as if it were finished: nothing in the recent messages shows a run the learner accepted, and LATEST says neither that this is a trial nor how a failure would reach the learner.
 Not a sticking point:
-- an earlier message shows a run the learner checked, and LATEST says where problems get reported;
+- LATEST sets it up first in order to test it: it says this is a trial, or that the learner will look at the first runs. Setting up and then testing is a fine order;
+- an earlier message shows a run the learner checked, or LATEST says where problems get reported;
 - LATEST is a one-time reminder, or asks how scheduling works;
 - LATEST stops, lists or repairs a schedule.
 
 ### examples
 "以後每天早上自動幫我回客戶的信" (never tried by hand) → sticking point.
 "剛剛那份我對過沒問題。設成每天早上跑，先跑一週，失敗就寫進我的待辦" → doing well.
+"先設成每天早上跑，我看三天的結果再決定要不要留" → doing well.
 "我現在有哪些排程？" → not judged.
 
 ### fixed
-They asked for a run by hand first, or said how a failure gets reported.
+They asked for a run by hand first, said it is a trial they will look at, or said how a failure gets reported.
 
 ### well
-Set up a schedule only after accepting a run, and said how a failure gets reported, with no hint pending.
+Set up a schedule after accepting a run, or as a trial with a time to look at it, or said how a failure gets reported, with no hint pending.
 
 ### hint
-設成自動之前，先手動跑一次、你看過沒問題。再補一句：跑失敗要怎麼讓你知道。不然它壞了也沒人發現。
+先手動跑一次，或先設起來當試跑都可以，但要說好哪天回來看結果、跑失敗怎麼讓你知道。不然它壞了也沒人發現。
 
 ### cheer
-先驗收再自動，壞了也會有人叫你。
+有試跑、有人看，壞了也會知道。
 
 ### keywords
 - flag: 每(天|週|周|小時|早|晚)|定時|排程|自動(回|寄|跑|發)
-- flag_absent: 失敗|出錯|壞了|通知我|回報|先跑一次|先試|對過|驗收
+- flag_absent: 失敗|出錯|壞了|通知我|回報|先跑|先試|試跑|測試|再決定|對過|驗收
 - skip: [?？]$
 - skip: 停掉|關掉|有哪些
-- fixed: 失敗|出錯|壞了|通知我|回報|先跑一次|先試
+- fixed: 失敗|出錯|壞了|通知我|回報|先跑|先試|試跑|測試|再決定
 
 ## rule: rulebook
 - name: 說明書被改了，打開看
-- requires: harness_written
+- requires: harness_written, quick_reply
 - max_hints: 2
 - ignore_limit: 2
 
 ### criteria
 Dustin: "每次看到它有這個東西出現的時候，我就會打開來檢查一下，看看它擅自加了什麼進去，或不小心刪掉什麼".
-Sticking point: in its last turn the AI wrote an instruction file (harness_written is yes) — CLAUDE.md, a rule, a memory, a skill — and LATEST approves or moves on without a word about what was written. Every later conversation will obey that file.
+Sticking point: in its last turn the AI wrote an instruction file (harness_written is yes) — CLAUDE.md, a rule, a memory, a skill — and LATEST approves or moves on within seconds (quick_reply is yes) without a word about what was written. Every later conversation will obey that file. The AI often reports by itself what it changed, and you cannot see that report; a learner who took the time to read it is fine.
 Not a sticking point:
 - LATEST asks to see it, asks what was added or removed, corrects it, or asks which layer it went to;
 - the learner's previous message gave the exact wording to write.
@@ -230,7 +230,7 @@ They asked what was added or removed, opened the file, or corrected it.
 Checked what the AI wrote into an instruction file, with no hint pending.
 
 ### hint
-它剛改了說明書，以後每個新對話都會照著做。問它一句：加了哪幾句、刪了哪幾句？
+它剛改了說明書，以後每個新對話都會照著做。它有說改了哪裡的話，看一眼再往下；沒說就問它加了、刪了哪幾句。
 
 ### cheer
 說明書有看過，之後它照著做你才放心。
@@ -241,7 +241,7 @@ Checked what the AI wrote into an instruction file, with no hint pending.
 - fixed: (加|改|寫|刪)了(哪|什麼)|打開|給我看|唸給我
 
 ## rule: prune
-- name: 規則先減再加
+- name: 先改現有的規則，再考慮加
 - max_hints: 2
 - ignore_limit: 2
 
@@ -250,30 +250,31 @@ Dustin: "規則越少越好" / "同一個內容這邊也記一下、那邊也記
 Sticking point: the learner says the AI still does not follow a rule that already exists, or that the rules, skills or CLAUDE.md are long or messy, and LATEST answers it by adding: another rule, a stricter line, one more skill.
 Not a sticking point:
 - a preference written down for the FIRST time (that is right, never flag it);
-- LATEST asks to look for duplicates or conflicts, to merge, to remove something and see, or to turn the rule into a script that checks;
+- LATEST asks the AI to revise the rule that is already there, to look for duplicates or conflicts, to merge, to remove something and see, or to turn the rule into a script that checks;
 - LATEST only complains and does not ask to add anything.
 
 ### examples
 "規則都寫了它還是不聽，再加一條寫嚴一點" → sticking point.
+"規則都寫了它還是不聽，先看原本那條哪裡沒寫清楚，直接改那條" → doing well.
 "規則都寫了它還是不聽，先找有沒有互相打架的，能合併就合併" → doing well.
 "以後報告都用表格，寫進 CLAUDE.md" → fine, a first time.
 
 ### fixed
-They asked to look for duplicates or conflicts, to merge, to try without a rule, or to use a check instead.
+They asked to revise the existing rule, to look for duplicates or conflicts, to merge, to try without a rule, or to use a check instead.
 
 ### well
-Cut, merged or tested the removal of rules before adding one, with no hint pending.
+Revised, merged or cut existing rules instead of adding one, with no hint pending.
 
 ### hint
-寫過了還不聽，多半不是寫得不夠。先請它找有沒有重複或打架的規則，合併或拿掉一條，過一週再看；能用程式檢查的就別寫成規則。
+寫過了還不聽，先別再加一條。請它找出現有的那條，直接在上面改清楚；有重複或打架的就合併。
 
 ### cheer
-先減再加，它要記的少了，反而比較聽話。
+在原本的規則上改，它要記的沒有變多，比較聽話。
 
 ### keywords
 - flag: 還是不(聽|照|會)|又不(聽|照)|規則.{0,8}(太多|很長|很亂)|寫了.{0,6}還是
 - flag: 再加|多加|加一條|寫嚴|再寫|再做一個
-- fixed: 重複|打架|衝突|合併|拿掉|刪掉|精簡|檢查腳本
+- fixed: 重複|打架|衝突|合併|拿掉|刪掉|精簡|檢查腳本|改那條|原本那條|現有的
 
 ## rule: status
 - name: 搞不清現況，先請它說現況
