@@ -154,3 +154,10 @@ test('the closing JSON has the same shape with no events, with events and with a
   expect(used.use).toEqual({ days: 1, sessions: 0, turns: 1, prompts: 1, last: '2026-12-15' })
   expect((used.metrics as { id: string; value: number }[]).find(m => m.id === 'verify_rate')).toEqual({ id: 'verify_rate', label: 'AI 改完有驗證', value: 1, n: 1, enough: false })
 })
+
+test('a pack cannot count by topic, and a tip from a pack no longer in use stays a tip', () => {
+  expect(parseFormula('hint[topic=客戶]').error).toContain('no field')
+  expect(parseFormula('hint.topic').error).toContain('no field')
+  const j = lastJson(report([ev({ ev: 'tip', rule: 'gone' })], emptyUsage(), eff, NOW, range))
+  expect((j.rules as { id: string; kind: string }[]).find(r => r.id === 'gone')?.kind).toBe('tip')
+})

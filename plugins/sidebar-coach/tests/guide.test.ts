@@ -82,6 +82,6 @@ test('a topic is asked for only when topics are on, and never changes the cached
 
 test('a topic that looks like an address, a path, a link or a figure is dropped whole', () => {
   expect(cleanTopic(' 整理  會議紀錄\n')).toBe('整理 會議紀錄')
-  for (const bad of ['寫信給 amy@example.com', 'C:\\work\\a.md', '/Users/amy/a', '改 report.docx', '報價 12000 元', '一'.repeat(41), '', 3, null]) expect(cleanTopic(bad)).toBe('')
+  for (const bad of ['寫信給 amy@example.com', 'C:\\work\\a.md', '/Users/amy/a', '改 report.docx', '報價 12000 元', '轉帳 5 萬', '整理 notebook.ipynb', '一'.repeat(41), '', 3, null]) expect(cleanTopic(bad)).toBe('')
   expect(cleanTopic('改|表格')).toBe('改表格')
 })

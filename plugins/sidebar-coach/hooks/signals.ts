@@ -95,49 +95,142 @@ const IRREVERSIBLE_ANY_SHELL = /\bgog\s+\S*\s*(send|reply|forward)\b|\b(gh\s+(re
 const IRREVERSIBLE_MCP = /(send|delete|remove|trash|publish|deploy)/i
 
 // ---------- Windows: the PowerShell tool, and cmd or PowerShell called from another shell ----------
+// Read step by step rather than by one pattern over the whole line: a word inside a string or a
+// hash table is not a command, and -WhatIf on one step says nothing about the next.
 
 const SHELL_TOOLS = new Set(['Bash', 'PowerShell'])
-const CALLS_WINDOWS_SHELL = /(^|[\s;&|(/\\])(powershell|pwsh|cmd)(\.exe)?["']?\s/i
-// Where a command can start: the line, after a separator, inside { } or ( ), or as the text handed to cmd /c or -Command.
-const WIN_AT = String.raw`(?:^|[\n;&|({=]|\/c\s|-c(?:ommand)?\s)\s*["']?\s*`
-const winCmd = (names: string, tail = String.raw`(?=[\s;|)}"']|$)`) => new RegExp(`${WIN_AT}(?:${names})${tail}`, 'i')
-const VERIFY_WIN = [
-  winCmd('get-content|gc|type|cat|test-path|get-filehash|compare-object|fc(?:\\.exe)?|select-string|sls|findstr(?:\\.exe)?|measure-object|import-csv|invoke-pester|invoke-item|ii|start|start-process'),
-  /(^|[\s;&|("'\\])(py|python3?)(\.exe)?["']?\s+(-[\d.]+\s+)?(-c\b|-m\b|"[^"]+\.py"|'[^']+\.py'|\S+\.py\b)/i,
-  /(^|[\s;&|("'\\])(dotnet(\.exe)?\s+(test|build)|git(\.exe)?\s+(-C\s+("[^"]+"|\S+)\s+)?(status|diff|log))\b/i,
-  /(^|[\n;&|]\s*|-file\s+)([^\s"';|&]+|["'][^"'\n]+)\.(ps1|bat|cmd)\b/i,
-]
-const SEARCH_WIN = winCmd('select-string|sls|findstr(?:\\.exe)?|get-childitem|gci|dir|ls|where\\.exe|rg(?:\\.exe)?')
-const IRREVERSIBLE_WIN = [
-  winCmd('remove-item|ri|rm|rmdir|rd|del|erase|clear-content|clear-recyclebin|send-mailmessage|format-volume'),
-  /\[(system\.)?io\.(file|directory)\]::delete\(|\.send\(\)/i,
-  /\brobocopy(\.exe)?\s[^\n;|]*\/(mir|purge)\b/i,
-  /(^|[\s;&|("'\\])git(\.exe)?["']?\s+(-C\s+("[^"]+"|\S+)\s+)?(push|clean|reset\s+--hard|branch\s+-D)\b/i,
-]
-// Read-only PowerShell: every step only looks. Used when the tool does not say so itself.
-const LOOK_WIN =
-  /^(\$\w+\s*=\s*)?(cd|set-location|get-(?!credential)\w+|gc|gci|gi|dir|ls|type|cat|pwd|echo|write-(output|host)|test-path|resolve-path|select-(string|object)|sls|findstr(\.exe)?|where-object|foreach-object|where(\.exe)?|sort-object|sort|measure-object|compare-object|group-object|format-(table|list|wide)|ft|fl|convertfrom-(json|csv)|convertto-(json|csv)|import-csv|out-string|git(\.exe)?\s+(status|diff|log|show))(?=\s|$)/i
+const WIN_MAX = 4000 // characters read; a longer command is a pasted file, not something to judge
+const words = (s: string) => new Set(s.split(' '))
+const WIN_VERIFY = words('get-content gc type cat test-path get-filehash compare-object fc select-string sls findstr measure-object import-csv invoke-pester invoke-item ii start start-process')
+const WIN_SEARCH = words('select-string sls findstr get-childitem gci dir ls where rg')
+const WIN_DESTROY = words('remove-item ri rm rmdir rd del erase clear-content clear-recyclebin send-mailmessage format-volume')
+const WIN_LOOK = words(
+  'cd set-location push-location pop-location pwd gc gci gi dir ls type cat echo write-output write-host test-path resolve-path join-path split-path select-string select-object sls findstr where-object where sort-object sort measure-object compare-object group-object format-table format-list format-wide ft fl convertfrom-json convertto-json convertfrom-csv convertto-csv import-csv out-string if else elseif try catch finally for while param begin process end return',
+)
+const GIT_UNDO = /^(push|clean|reset\s+--hard|branch\s+-D)\b/
+const GIT_LOOK = /^(status|diff|log|show)\b/
 
-const unquoted = (command: string) => command.replace(/"[^"]*"|'[^']*'/g, '""')
+type WinStep = { name: string; args: string; raw: string; isExpression: boolean }
 
-function looksOnly(command: string): boolean {
-  const bare = unquoted(command).replace(/\d?>\s*(\$null|&1)/gi, '')
-  if (/>|[({]\s*\S/.test(bare.replace(/\{\s*\$_[^{}();|]*\}/g, ''))) return false
-  const steps = bare.split(/[\n;|&]+/).map(x => x.trim()).filter(Boolean)
-  return steps.length > 0 && steps.every(x => LOOK_WIN.test(x))
+function winStep(raw0: string, bare0: string): WinStep | null {
+  const cut = (t: string) => t.trim().replace(/^\$[\w:]+\s*\+?=\s*/, '').replace(/^\.\s+/, '')
+  const raw = cut(raw0)
+  const bare = cut(bare0)
+  if (!raw) return null
+  const m = /^(?:"([^"]*)"|'([^']*)'|(\S+))/.exec(raw)
+  const quoted = m?.[1] ?? m?.[2]
+  const first = quoted ?? m?.[3] ?? ''
+  const isScript = /\.(ps1|bat|cmd|exe)$/i.test(first)
+  // A variable, a literal, a string on its own, or a key in a hash table: a value, not a command.
+  const isExpression = quoted !== undefined ? !isScript : /^[$\d@[\]<>=,.+-]/.test(first) && !/^\.{1,2}[\\/]/.test(first) ? !first.includes('::') : /^[\w-]+\s*=/.test(bare)
+  const glued = /^(del|erase|rd|rmdir|dir|type)\//i.exec(first) // cmd lets a switch touch the name: del/q
+  const name = (glued?.[1] ?? first.split(/[\\/]/).pop() ?? '').toLowerCase().replace(/\.exe$/, '')
+  return { name, args: bare.slice(quoted !== undefined ? 2 : first.length).trim(), raw, isExpression }
+}
+
+// Splits at separators outside quotes, and opens up $( ) in strings and the text handed to cmd /c or powershell -Command.
+function winSteps(command: string, depth = 0): { steps: WinStep[]; inner: WinStep[]; bare: string } {
+  const text = command.slice(0, WIN_MAX).replace(/\d?>\s?(\$null|&1|nul\b)/gi, ' ')
+  const steps: WinStep[] = []
+  const inner: WinStep[] = []
+  let raw = ''
+  let bare = ''
+  let all = ''
+  const open = (t: string) => {
+    if (depth >= 3) return
+    const r = winSteps(t, depth + 1)
+    inner.push(...r.steps, ...r.inner)
+    all += ` ${r.bare} `
+  }
+  const flush = () => {
+    const s = winStep(raw, bare)
+    raw = ''
+    bare = ''
+    if (!s) return
+    steps.push(s)
+    const handed = s.name === 'cmd' ? /\s\/{1,2}c\s*(.*)$/i.exec(s.raw) : s.name === 'powershell' || s.name === 'pwsh' ? /\s-c(?:ommand)?(?:\s+|(?=["']))(.*)$/i.exec(s.raw) : null
+    if (handed?.[1]) open(handed[1].replace(/^(["'])(.*)\1$/, '$2'))
+  }
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i] ?? ''
+    if (ch === '"' || ch === "'") {
+      const at = text.indexOf(ch, i + 1)
+      const end = at < 0 ? text.length : at
+      const body = text.slice(i + 1, end)
+      raw += ch + body + ch
+      bare += '""'
+      all += '""'
+      if (ch === '"') for (const m of body.matchAll(/\$\(([^()]*)\)/g)) open(m[1] ?? '')
+      i = end
+      continue
+    }
+    all += ch
+    if ('\n;|&{}()'.includes(ch)) flush()
+    else {
+      raw += ch
+      bare += ch
+    }
+  }
+  flush()
+  return { steps, inner, bare: all }
 }
 
 type ShellFacts = { changed: boolean; verified: boolean; searched: boolean; irreversible: boolean }
 
+function winFacts(list: WinStep[], bare: string): ShellFacts {
+  const f: ShellFacts = { changed: false, verified: false, searched: false, irreversible: false }
+  for (const s of list) {
+    if (s.isExpression) {
+      if (s.args.includes('>')) f.changed = true
+      continue
+    }
+    if (/(^|\s)-whatif\b/i.test(s.args)) continue // says what it would do, does nothing
+    const git = s.name === 'git' ? s.args.replace(/^-C\s+\S+\s+/, '') : ''
+    const isDelete =
+      WIN_DESTROY.has(s.name) || GIT_UNDO.test(git) || (s.name === 'robocopy' && /\/(mir|purge)\b/i.test(s.args)) || (/^(foreach-object|foreach|%)$/.test(s.name) && /^(-m\w*\s+)?delete\b/i.test(s.args))
+    if (isDelete) f.irreversible = true
+    if (WIN_SEARCH.has(s.name)) f.searched = true
+    if (
+      WIN_VERIFY.has(s.name) ||
+      GIT_LOOK.test(git) ||
+      /\.(ps1|bat|cmd)$/.test(s.name) ||
+      (/^(py|python3?)$/.test(s.name) && /(^|\s)(-c|-m)\b|\.py\b/.test(s.raw)) ||
+      (s.name === 'dotnet' && /^(test|build)\b/.test(s.args)) ||
+      (/^(powershell|pwsh)$/.test(s.name) && /\s-file\s/i.test(s.raw))
+    )
+      f.verified = true
+    const isWrapper = /^(cmd|powershell|pwsh)$/.test(s.name) && /\s(\/{1,2}c|-c(ommand)?)(?=[\s"'])/i.test(s.raw) // judged by what it was handed
+    const isLoop = /^(foreach-object|foreach|%)$/.test(s.name) && s.args === '' // judged by the block after it
+    const isLook = WIN_LOOK.has(s.name) || /^get-(?!credential)\w+$/.test(s.name) || GIT_LOOK.test(git)
+    if (s.args.includes('>') || !(isLook || isWrapper || isLoop)) f.changed = true
+  }
+  if (/(\.|::)(delete|send)\(/i.test(bare)) f.changed = f.irreversible = true
+  return f
+}
+
+const CALLS_WINDOWS_SHELL = /\b(cmd|powershell|pwsh)\b/i
+
 function shellFacts(tool: string, command: string, isReadOnly: boolean): ShellFacts {
   const isPowerShell = tool === 'PowerShell'
-  const isWindows = isPowerShell || CALLS_WINDOWS_SHELL.test(command)
-  const isDryRun = isWindows && /\s-whatif\b/i.test(command)
+  const base = { verified: VERIFY_CMD.test(command), searched: SEARCH_CMD.test(command) }
+  if (isPowerShell) {
+    const w = winSteps(command)
+    const f = winFacts([...w.steps, ...w.inner], w.bare)
+    return {
+      changed: f.changed && !isReadOnly,
+      verified: f.verified || base.verified,
+      searched: f.searched || base.searched,
+      irreversible: f.irreversible || IRREVERSIBLE_ANY_SHELL.test(command),
+    }
+  }
+  // Bash on Windows: only what was handed to cmd or PowerShell is read as Windows commands.
+  const w = CALLS_WINDOWS_SHELL.test(command) ? winSteps(command) : null
+  const f = w?.inner.length ? winFacts(w.inner, w.bare) : null
   return {
-    changed: !isReadOnly && !isDryRun && !(isPowerShell && looksOnly(command)),
-    verified: VERIFY_CMD.test(command) || (isWindows && VERIFY_WIN.some(re => re.test(command))),
-    searched: SEARCH_CMD.test(command) || (isWindows && SEARCH_WIN.test(command)),
-    irreversible: !isDryRun && ((!isPowerShell && IRREVERSIBLE_CMD.test(command)) || (isPowerShell && IRREVERSIBLE_ANY_SHELL.test(command)) || (isWindows && IRREVERSIBLE_WIN.some(re => re.test(command)))),
+    changed: !isReadOnly,
+    verified: base.verified || f?.verified === true,
+    searched: base.searched || f?.searched === true,
+    irreversible: IRREVERSIBLE_CMD.test(command) || f?.irreversible === true,
   }
 }
 

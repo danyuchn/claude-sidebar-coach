@@ -125,7 +125,7 @@ export function parseFormula(src: string): { expr: Expr | null; error?: string }
     if (peek() === '.') {
       i++
       const field = toks[i++] ?? ''
-      if (!entry.fields[field]) fail(`event "${t}" has no field "${field}"`)
+      if (!entry.fields[field] || PRIVATE_FIELDS.has(field)) fail(`event "${t}" has no field "${field}"`)
       sel.field = field
     }
     const br = peek()
@@ -134,7 +134,7 @@ export function parseFormula(src: string): { expr: Expr | null; error?: string }
       const m = /^\[\s*([A-Za-z_]\w*)\s*=\s*([^\]]+?)\s*\]$/.exec(br)
       if (!m) fail(`cannot read the filter ${br}`)
       const field = m?.[1] ?? ''
-      if (!entry.fields[field]) fail(`event "${t}" has no field "${field}"`)
+      if (!entry.fields[field] || PRIVATE_FIELDS.has(field)) fail(`event "${t}" has no field "${field}"`)
       sel.filter = { field, value: m?.[2] ?? '' }
     }
     return sel
@@ -163,6 +163,9 @@ export function parseFormula(src: string): { expr: Expr | null; error?: string }
     return { expr: null, error: err instanceof Error ? err.message : String(err) }
   }
 }
+
+// A pack may not count by topic: its numbers go into the block that promises to carry none.
+const PRIVATE_FIELDS = new Set(['topic'])
 
 const hasRuleField = (ev: string) => Boolean(VOCAB[ev]?.fields.rule)
 
@@ -533,7 +536,7 @@ export function report(events: StoredEvent[], usage: UsageTotals, eff: Effective
           id: r.id,
           name: r.name,
           pack: r.from,
-          kind: isTip(eff, r.id) ? 'tip' : 'habit',
+          kind: isTip(eff, r.id) || (!r.from && n('tip') > 0) ? 'tip' : 'habit',
           good: n('good'),
           self: n('self'),
           hint: n('hint'),

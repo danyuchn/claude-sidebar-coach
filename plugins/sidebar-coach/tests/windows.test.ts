@@ -117,3 +117,57 @@ test('the Windows patterns leave ordinary Bash commands alone', () => {
   expect(bash('echo dir').searched).toBe(false)
   expect(bash('mv a.md b.md').changed).toBe(true)
 })
+
+test('a dry run covers its own step only', () => {
+  expect(ps('Remove-Item a.tmp -WhatIf; git push origin main').irreversible).toBe(true)
+  expect(ps('Set-Content a.md "x"; Remove-Item b.md -WhatIf').changed).toBe(true)
+  expect(ps('Remove-Item -Recurse .\\build; Write-Output "flag: -WhatIf"').irreversible).toBe(true)
+  expect(bash('echo "see cmd" && rm -rf x -WhatIf').irreversible).toBe(true)
+})
+
+test('words inside strings and hash tables are not commands', () => {
+  all(
+    ['$msg = "del old files"', '$cfg = @{ rm = $false }', 'Write-Output "use [io.file]::delete()"', 'robocopy C:\\a D:\\b /E & echo /MIR', "$note = 'Remove-Item later'"],
+    c => !ps(c).irreversible,
+    'false alarm',
+  )
+  expect(ps('@{ start = 1 }').verifyAfterWrite).toBe(false)
+  expect(ps('@{ dir = "C:\\work" }').searched).toBe(false)
+  expect(bash('git commit -m "document cmd usage" && x="del a"').irreversible).toBe(false)
+})
+
+test('deletes in every spelling PowerShell and cmd allow', () => {
+  all(
+    [
+      'Get-ChildItem *.tmp | ForEach-Object { $_.Delete() }',
+      'Get-ChildItem *.tmp | ForEach-Object -MemberName Delete',
+      "git.exe -C 'C:\\my work' push origin main",
+      'del/q old.xlsx',
+      'Microsoft.PowerShell.Management\\Remove-Item a.md',
+      'if (Test-Path a.md) { Remove-Item a.md }',
+      'Write-Output "$(Remove-Item a.md)"',
+      'cmd /c "del a.md & dir"',
+    ],
+    c => ps(c).irreversible && ps(c).changed,
+    'missed',
+  )
+  all(['cmd /c"del a.md"', 'powershell -c"Remove-Item a.md"', "pwsh -NoProfile -Command 'rd /s /q out'"], c => bash(c).irreversible, 'missed in Bash')
+})
+
+test('a write hidden in a string counts, a script handed to cmd is a check, wrappers are judged by what they run', () => {
+  expect(ps('Write-Output "$(Set-Content x.txt hi)"').changed).toBe(true)
+  expect(bash('cmd /c check.bat').verifyAfterWrite).toBe(true)
+  expect(ps('powershell -Command "C:\\work\\check.ps1"').verifyAfterWrite).toBe(true)
+  expect(ps('powershell -Command "Get-Content a.md"').changed).toBe(false)
+  expect(ps('cmd /c dir 2>&1').changed).toBe(false)
+  expect(ps('if (Test-Path a.md) { Get-Content a.md } else { Write-Output "none" }').changed).toBe(false)
+})
+
+test('long or odd commands stay fast', () => {
+  const started = Date.now()
+  for (const c of [`;${' '.repeat(40_000)}x`, 'robocopy '.repeat(8000), '"$('.repeat(8000), "'".repeat(8001), '{'.repeat(20_000), 'cmd /c '.repeat(5000)]) {
+    ps(c)
+    bash(`cmd ${c}`)
+  }
+  expect(Date.now() - started).toBeLessThan(1500)
+})

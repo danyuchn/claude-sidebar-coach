@@ -204,16 +204,33 @@ const withoutTopic = <E extends LogEvent>(e: E): E => {
 }
 
 // Topics turned off: the ones already kept go too, so off means none on this computer.
-async function dropTopics($: Engine): Promise<void> {
+// False when another session kept writing and some may be left.
+async function dropTopics($: Engine): Promise<boolean> {
+  let isClean = true
   for (const key of (await $.store.keys()).filter(k => k.startsWith('ev:'))) {
-    for (let i = 0; i < 3; i++) {
+    let isDone = false
+    for (let i = 0; i < 10 && !isDone; i++) {
       const held = await $.store.get(key, { isVersioned: true })
       const old = Array.isArray(held.value) ? (held.value as StoredEvent[]) : []
-      if (!old.some(e => e?.topic !== undefined)) break
-      const r = await $.store.set(key, old.map(withoutTopic), { ifVersion: held.version })
-      if (r.isSet) break
+      isDone = !old.some(e => e?.topic !== undefined) || (await $.store.set(key, old.map(withoutTopic), { ifVersion: held.version })).isSet
     }
+    isClean = isClean && isDone
   }
+  return isClean
+}
+
+const topicsOn = async ($: Engine): Promise<boolean> => ((await $.store.get('settings')) as Settings | undefined)?.topics === true
+
+// Settings are shared by every open session: change what is stored now, not the copy read earlier.
+async function changeSettings($: Engine, ctx: Ctx, change: (s: Settings) => Settings): Promise<boolean> {
+  for (let i = 0; i < 10; i++) {
+    const held = await $.store.get('settings', { isVersioned: true })
+    const next = change((held.value as Settings | undefined) ?? emptySettings())
+    if (!(await $.store.set('settings', next, { ifVersion: held.version })).isSet) continue
+    ctx.settings = next
+    return true
+  }
+  return false
 }
 
 async function writeEvents($: Engine, ctx: Ctx, log: LogEvent[]): Promise<void> {
@@ -221,11 +238,11 @@ async function writeEvents($: Engine, ctx: Ctx, log: LogEvent[]): Promise<void> 
   const now = await $.clock.now()
   const t = new Date(now).toISOString()
   // Another session may have turned topics off since this one read the settings: the store decides.
-  if (log.some(e => e.topic)) {
-    const held = (await $.store.get('settings')) as Settings | undefined
-    if (held?.topics !== true) log = log.map(withoutTopic)
-  }
+  const hasTopic = log.some(e => e.topic)
+  if (hasTopic && !(await topicsOn($))) log = log.map(withoutTopic)
   await appendDay($, `ev:${dayKey(now)}`, log.map(e => ({ ...e, v: VOCAB_VERSION, t, s: ctx.session })))
+  // Turned off between the check and the write: whichever of the two finishes last cleans up.
+  if (hasTopic && !(await topicsOn($))) await dropTopics($)
 }
 
 async function flushUsage($: Engine, ctx: Ctx): Promise<void> {
@@ -297,6 +314,7 @@ async function judge($: Engine, ctx: Ctx, facts: ReturnType<typeof promptFacts>,
     ctx.usage.fallbacks += 1
     return keywordVerdict(ctx.eff, latest, facts, pending)
   }
+  if (ctx.settings.topics && !(await topicsOn($))) ctx.settings = { ...ctx.settings, topics: false } // turned off in another session
   const j = ctx.settings.topics ? withTopic(ctx.judge) : ctx.judge
   const system = [{ text: j.system, cache: true as const }]
   const window = { text: buildWindow(ctx.messages, facts), cache: true as const }
@@ -320,14 +338,14 @@ async function judge($: Engine, ctx: Ctx, facts: ReturnType<typeof promptFacts>,
   }
 }
 
-async function apply($: Engine, ctx: Ctx, d: Decision, extra: LogEvent[] = []): Promise<void> {
+async function apply($: Engine, ctx: Ctx, d: Decision, topic0: string, extra: LogEvent[] = []): Promise<void> {
   const newTips = d.state.tipsShown.filter(id => !ctx.coach.tipsShown.includes(id))
   ctx.coach = { pending: d.state.pending, open: d.state.open, praised: d.state.praised, tipsShown: d.state.tipsShown }
   await update($, counts, () => d.state.counts)
   if (d.band) await update($, band, () => d.band)
   if (newTips.length) await $.store.set('tips', d.state.tipsShown)
   await flushUsage($, ctx)
-  const topic = ctx.settings.topics ? ctx.topic : ''
+  const topic = ctx.settings.topics ? topic0 : ''
   const log = topic ? d.log.map(e => (e.ev === 'hint' || e.ev === 'silent' ? { ...e, topic } : e)) : d.log
   await writeEvents($, ctx, [...extra, ...log])
 }
@@ -345,7 +363,7 @@ async function judgeAndApply($: Engine, ctx: Ctx, facts: ReturnType<typeof promp
   }
   const prompt: LogEvent = { ev: 'prompt', len: latest.length, gap, via: verdict.via, corr: cls !== null, cls }
   const state = { ...ctx.coach, counts: await read($, counts) }
-  await apply($, ctx, decidePrompt(ctx.eff, await muted($, ctx), state, verdict, facts), [prompt])
+  await apply($, ctx, decidePrompt(ctx.eff, await muted($, ctx), state, verdict, facts), verdict.topic, [prompt])
 }
 
 // ---------- /coach ----------
@@ -450,12 +468,11 @@ async function topicsText($: Engine, ctx: Ctx, arg: string): Promise<string> {
   if (!isOn && !/^(off|關|關掉|關閉)$/i.test(arg)) {
     return `卡點紀錄：目前是${ctx.settings.topics ? '開' : '關'}的。\n打開後，每次卡住會多記時間和一句主題（例如「整理會議紀錄」），寫進 /coach report，讓老師課前知道你卡在哪種工作。\n打開：/coach topics on；關掉並刪掉記過的主題：/coach topics off`
   }
-  ctx.settings = { ...ctx.settings, topics: isOn }
-  await $.store.set('settings', ctx.settings)
+  if (!(await changeSettings($, ctx, s => ({ ...s, topics: isOn })))) return '設定沒存成，請再打一次。'
   await writeEvents($, ctx, [{ ev: 'setting', op: isOn ? 'topics_on' : 'topics_off', rules: '', days: 0 }])
   if (isOn) return '已打開卡點紀錄。之後每次卡住，會多記時間和一句主題，只存在你的電腦。主題是模型寫的概括，不是你的原話；已經要求它不寫人名、公司和檔名，但交報告前還是先看一眼，不想給的就刪掉。\n關掉：/coach topics off'
   ctx.topic = ''
-  await dropTopics($)
+  if (!(await dropTopics($))) return '已關掉卡點紀錄，但有些記過的主題還沒刪乾淨（別的視窗正在寫紀錄）。請再打一次 /coach topics off。'
   return '已關掉卡點紀錄，記過的主題也刪掉了。次數照常記。'
 }
 
@@ -474,8 +491,9 @@ async function freeText($: Engine, ctx: Ctx, text: string): Promise<string> {
   const now = await $.clock.now()
   const res = applyOp(ctx.settings, op ?? { op: 'none', rules: [], days: 0 }, ctx.eff.rules.map(r => ({ id: r.id, name: r.name })), now)
   if (res.changed && op) {
-    ctx.settings = res.settings
-    await $.store.set('settings', res.settings)
+    const asked = op
+    const names = ctx.eff.rules.map(r => ({ id: r.id, name: r.name }))
+    if (!(await changeSettings($, ctx, s => applyOp(s, asked, names, now).settings))) return '設定沒存成，請再說一次。'
     await writeEvents($, ctx, [{ ev: 'setting', op: op.op, rules: op.rules.join(','), days: op.days }])
   }
   return res.echo
@@ -601,7 +619,7 @@ export const register: Register = on => {
         await writeEvents($, ctx, extra)
       } else {
         const state = { ...ctx.coach, counts: await read($, counts) }
-        await apply($, ctx, decideTurnEnd(ctx.eff, await muted($, ctx), state, facts), extra)
+        await apply($, ctx, decideTurnEnd(ctx.eff, await muted($, ctx), state, facts), ctx.topic, extra)
       }
     } catch {
       // never stop a turn from completing
