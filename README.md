@@ -46,6 +46,7 @@ An upper layer can replace a lower rule (write one with the same id; the whole r
 | `/coach` | Your summary: how each habit is going, against last week, and your overall working habits |
 | `/coach list` | Which pack layers are in use, which rules apply, and what did not load and why |
 | `/coach report` | Writes a report for your teacher (`coach-report-<date>.md`) into your working folder, last 28 days; `/coach report 7` covers 7 days |
+| `/coach topics on` | Adds a "sticking points" table to the report: when you got stuck, and one general phrase about the work (such as "writing meeting notes"). Off by default; `/coach topics off` turns it off and deletes the phrases already kept |
 | `/coach install <file>` | Installs a coaching pack |
 | `/coach uninstall <pack>` | Removes an installed pack |
 | `/coach reset` | Clears the record (installed packs and settings stay) |
@@ -62,7 +63,9 @@ The report is ordered by what a teacher wants to know:
 3. Where is the overall way of working heading? (rework, whether the AI checked its changes, how much the AI does per message, corrections, errors and interruptions)
 4. Can the numbers be trusted? (model judgements against keyword fallbacks, packs that failed to load)
 
-It ends with the raw counts as JSON, so a teacher can hand several students' reports to their own AI to compare.
+Before a one-on-one, a student can turn on `/coach topics on` so the report also shows which kind of work they got stuck on. The phrase is the model's summary, never the student's own words, and the student can read and delete rows before handing the report over.
+
+The report ends with a JSON block in a fixed shape: the same keys whatever pack is in use, with rules never met listed as zeros, so a teacher can hand a whole class's reports to their own AI to roll up. That block never carries topics.
 
 ## Write your own pack
 
@@ -111,6 +114,7 @@ At API list prices that is about US$0.0002 per message. The v2 default pack has 
 ## Privacy
 
 - The record holds rule ids, outcomes (hint, fixed, not fixed, missed while hints were off, did it unprompted), counts and times. Never your text, the AI's answers, file paths or commands.
+- The one exception is yours to turn on: after `/coach topics on`, each sticking point also keeps one phrase written by the model. It is told to leave out names, companies, files and numbers, and a phrase that looks like a path, an address or a figure is dropped whole; the model can still slip, so read the report before you hand it over.
 - The report is written only to your own computer; you decide whether to give it to your teacher.
 - A `coach.md` your teacher writes for you is read only on your computer and uploaded nowhere. Its rule descriptions do travel with each judgement to Haiku, the same way your conversation does.
 - `/coach reset` clears the record.
@@ -121,7 +125,7 @@ At API list prices that is about US$0.0002 per message. The v2 default pack has 
 /plugin install sidebar-coach --marketplace danyuchn/claude-sidebar-coach
 ```
 
-Works in the terminal and the desktop app. To try it without installing, clone this repository and start `claude --plugin-dir plugins/sidebar-coach`.
+Works in the terminal and the desktop app, on Mac and Windows (checks, searches and deletes the AI runs through PowerShell are read too). To try it without installing, clone this repository and start `claude --plugin-dir plugins/sidebar-coach`.
 
 Upgrading from v1: the old record moves into the new format on its own, and the old copy is kept.
 

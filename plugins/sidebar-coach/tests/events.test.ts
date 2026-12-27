@@ -3,6 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import { emptyUsage, evalMetric, parseFormula, report, summarize, upgrade } from '../hooks/events'
 import type { StoredEvent } from '../hooks/events'
 import type { Metric } from '../hooks/pack'
+import { mergePacks } from '../hooks/pack'
 import { eff } from './kit'
 
 const NOW = Date.parse('2026-12-15T12:00:00.000Z')
@@ -40,7 +41,7 @@ test('haiku usage goes to the teacher report, not the learner summary', () => {
 })
 
 test('v1 events upgrade to the current vocabulary', () => {
-  expect(upgrade({ rule: 'harness', ev: 'good', via: 'rule', t: at(0) })).toEqual({ rule: 'harness', ev: 'good', via: 'signal', t: at(0), v: 1, s: '' })
+  expect(upgrade({ rule: 'harness', ev: 'good', via: 'rule', t: at(0) })).toEqual({ rule: 'harness', ev: 'good', via: 'signal', t: at(0), v: 2, s: '' })
   expect(upgrade({ rule: 'check', ev: 'silent', via: 'haiku', t: at(0) })?.why).toBe('faded')
   expect(upgrade({ ev: 'nonsense', t: at(0) })).toBeNull()
   expect(upgrade('junk')).toBeNull()
@@ -106,4 +107,50 @@ test('the teacher report answers the four questions and holds no paths', () => {
   expect(md).toContain('（越低越好）')
   expect(summarize(events, emptyUsage(), eff, [], NOW)).toContain('看不懂就叫它白話：一次性小提示，出現過 1 次')
   expect(md).not.toMatch(/\/Users\/|[A-Za-z]:\\/)
+})
+
+const range = { from: NOW - 27 * DAY, to: NOW, diagnostics: [] }
+const lastJson = (md: string): Record<string, unknown> => {
+  const blocks = [...md.matchAll(/```json\n([\s\S]*?)\n```/g)]
+  return JSON.parse(blocks[blocks.length - 1]?.[1] ?? '') as Record<string, unknown>
+}
+
+test('version 1 events are read as version 2 with nothing lost', () => {
+  const old = { v: 1, s: 'a', t: at(0), ev: 'hint', rule: 'context', via: 'haiku' }
+  expect(upgrade(old)).toEqual({ ...old, v: 2 })
+})
+
+test('topics stay out of the report unless the learner turned them on', () => {
+  const events = [
+    ev({ ev: 'hint', rule: 'context', via: 'haiku', topic: '整理會議紀錄' }, 1),
+    ev({ ev: 'fixed', rule: 'context', via: 'haiku' }, 1),
+    ev({ ev: 'silent', rule: 'check', via: 'haiku', why: 'faded' }, 0),
+    ev({ ev: 'silent', rule: 'check', via: 'haiku', why: 'crowded', topic: '不該出現' }, 0),
+  ]
+  const off = report(events, emptyUsage(), eff, NOW, range)
+  expect(off).not.toContain('卡點紀錄')
+  expect(off).not.toContain('整理會議紀錄')
+  expect(off).toContain('本報告只含次數與比例')
+
+  const on = report(events, emptyUsage(), eff, NOW, { ...range, topics: true })
+  expect(on).toContain('## 卡點紀錄')
+  expect(on).toMatch(/\| 12\/14 \d\d:\d\d \| 交代脈絡 \| 提示後改了 \| 整理會議紀錄 \|/)
+  expect(on).toMatch(/\| 先看再放行 \| 不再提醒，沒做到 \| — \|/)
+  expect(on).not.toContain('不該出現')
+  // The class roll-up block never carries a topic, on or off.
+  expect(JSON.stringify(lastJson(on))).not.toContain('整理會議紀錄')
+})
+
+test('the closing JSON has the same shape with no events, with events and with another pack', () => {
+  const empty = lastJson(report([], emptyUsage(), eff, NOW, range))
+  const used = lastJson(report([ev({ ev: 'turn', tools: 2, changed: true, verified: true }), ev({ ev: 'prompt', via: 'haiku' }), ev({ ev: 'good', rule: 'context' })], emptyUsage(), eff, NOW, range))
+  const bare = lastJson(report([], emptyUsage(), mergePacks([]), NOW, range))
+  expect(Object.keys(used)).toEqual(Object.keys(empty))
+  expect(Object.keys(bare)).toEqual(Object.keys(empty))
+  expect(empty.schema).toBe(1)
+  const rules = used.rules as Record<string, unknown>[]
+  expect(rules.length).toBe(eff.rules.length) // rules never met are listed with zeros
+  expect(rules[0]).toEqual({ id: 'context', name: '交代脈絡', pack: 'default', kind: 'habit', good: 1, self: 0, hint: 0, fixed: 0, ignored: 0, silent: 0, tip: 0 })
+  expect(used.use).toEqual({ days: 1, sessions: 0, turns: 1, prompts: 1, last: '2026-12-15' })
+  expect((used.metrics as { id: string; value: number }[]).find(m => m.id === 'verify_rate')).toEqual({ id: 'verify_rate', label: 'AI 改完有驗證', value: 1, n: 1, enough: false })
 })

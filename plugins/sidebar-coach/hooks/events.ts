@@ -1,6 +1,7 @@
 // The event vocabulary, its upgrades, metric formulas, and the two read-outs: the learner's
 // /coach summary and the teacher's report. Pure. Events hold counts and rule ids only:
-// never message text, AI answers, paths or commands.
+// never message text, AI answers, paths or commands. The one exception is the learner's own choice:
+// with topics on, a sticking point also carries one general phrase about the work (see guide.ts).
 
 import type { RuleId } from '../types'
 import type { Diagnostic, Effective, Metric } from './pack'
@@ -9,11 +10,11 @@ import type { Diagnostic, Effective, Metric } from './pack'
 
 // Add only: a new event or a new optional field bumps the version. Never rename, remove or
 // change a field's meaning; a new meaning gets a new name.
-export const VOCAB_VERSION = 1
+export const VOCAB_VERSION = 2
 
 type FieldType = 'num' | 'bool' | 'str'
 export type VocabEntry = { since: number; fields: Record<string, { type: FieldType; since: number }> }
-const f = (type: FieldType) => ({ type, since: 1 })
+const f = (type: FieldType, since = 1) => ({ type, since })
 const RULE_FIELDS = { rule: f('str'), via: f('str') }
 
 export const VOCAB: Record<string, VocabEntry> = {
@@ -37,10 +38,10 @@ export const VOCAB: Record<string, VocabEntry> = {
       abort: f('bool'),
     },
   },
-  hint: { since: 1, fields: { ...RULE_FIELDS, var: f('str') } },
+  hint: { since: 1, fields: { ...RULE_FIELDS, var: f('str'), topic: f('str', 2) } },
   fixed: { since: 1, fields: RULE_FIELDS },
   ignored: { since: 1, fields: RULE_FIELDS },
-  silent: { since: 1, fields: { ...RULE_FIELDS, why: f('str') } },
+  silent: { since: 1, fields: { ...RULE_FIELDS, why: f('str'), topic: f('str', 2) } },
   self: { since: 1, fields: RULE_FIELDS },
   good: { since: 1, fields: RULE_FIELDS },
   tip: { since: 1, fields: { rule: f('str') } },
@@ -63,6 +64,7 @@ const UPGRADES: Record<number, (e: Record<string, unknown>) => Record<string, un
     ...(e.via === 'rule' ? { via: 'signal' } : {}),
     ...(e.ev === 'silent' && e.why === undefined ? { why: 'faded' } : {}),
   }),
+  1: e => ({ ...e, v: 2 }), // 2 added hint.topic and silent.topic, both optional
 }
 
 export function upgrade(raw: unknown): StoredEvent | null {
@@ -325,7 +327,36 @@ export function summarize(events: StoredEvent[], usage: UsageTotals, eff: Effect
 
 // ---------- /coach report: for the teacher ----------
 
-export type ReportInput = { from: number; to: number; diagnostics: Diagnostic[] }
+export type ReportInput = { from: number; to: number; diagnostics: Diagnostic[]; topics?: boolean }
+
+const TOPIC_ROWS = 40
+const cell = (s: string) => s.replace(/[|\r\n]/g, ' ')
+
+// Sticking points with their time and topic, newest first; only while the learner has topics on.
+function topicRows(events: StoredEvent[], eff: Effective): string[] {
+  const outcome = (i: number): string => {
+    const e = events[i]
+    if (!e) return ''
+    if (e.ev === 'silent') return e.why === 'muted' ? '學員關掉了提示' : '不再提醒，沒做到'
+    const next = events.slice(i + 1).find(x => x.rule === e.rule && x.s === e.s && ['fixed', 'ignored', 'hint'].includes(x.ev))
+    return next?.ev === 'fixed' ? '提示後改了' : next?.ev === 'ignored' ? '提示後沒改' : '還沒有結果'
+  }
+  const rows: string[] = []
+  events.forEach((e, i) => {
+    if (e.ev !== 'hint' && !(e.ev === 'silent' && e.why !== 'crowded')) return
+    const at = new Date(Date.parse(e.t))
+    const topic = typeof e.topic === 'string' && e.topic ? cell(e.topic) : '—'
+    rows.push(`| ${md(dayOf(e))} ${pad(at.getHours())}:${pad(at.getMinutes())} | ${eff.rules.find(r => r.id === e.rule)?.name ?? String(e.rule)} | ${outcome(i)} | ${topic} |`)
+  })
+  return rows.reverse().slice(0, TOPIC_ROWS)
+}
+
+// ---------- the fixed block a class roll-up reads ----------
+
+// Same keys in every report, whatever pack is in use. Add keys only; a changed meaning gets a new
+// number here. It never carries topics: a roll-up of a class has no use for one learner's work.
+export const REPORT_SCHEMA = 1
+const round3 = (v: number | null) => (v === null ? null : Math.round(v * 1000) / 1000)
 
 export function report(events: StoredEvent[], usage: UsageTotals, eff: Effective, now: number, opts: ReportInput): string {
   const fromDay = dayKey(opts.from)
@@ -418,6 +449,14 @@ export function report(events: StoredEvent[], usage: UsageTotals, eff: Effective
   }
   out.push('')
 
+  if (opts.topics) {
+    out.push('## 卡點紀錄（學員自己打開的）')
+    const list = topicRows(inRange, eff)
+    if (list.length === 0) out.push('這段期間沒有卡點。')
+    else out.push('主題是模型寫的一句概括，不是學員的原話；沒有主題的那幾次是程式直接量到的。', '', '| 時間 | 規則 | 結果 | 當時在做什麼 |', '|---|---|---|---|', ...list)
+    out.push('')
+  }
+
   out.push('## 協作習慣')
   out.push('| 指標 | 數值 | 近 7 天 vs 前 7 天 | 說明 |', '|---|---|---|---|')
   for (const m of eff.metrics.filter(x => x.per === 'all')) {
@@ -439,7 +478,7 @@ export function report(events: StoredEvent[], usage: UsageTotals, eff: Effective
         .map(id => `「${eff.rules.find(r => r.id === id)?.name ?? id}」`)
         .join('、')
       const days2 = Number(e.days ?? 0)
-      const what = { mute: '靜音', unmute: '恢復', only: '只留', pause: '全部暫停', resume: '全部恢復' }[String(e.op)] ?? String(e.op)
+      const what = { mute: '靜音', unmute: '恢復', only: '只留', pause: '全部暫停', resume: '全部恢復', topics_on: '打開卡點紀錄', topics_off: '關掉卡點紀錄' }[String(e.op)] ?? String(e.op)
       out.push(`- ${md(dayOf(e))} ${what}${names ? ` ${names}` : ''}${e.op === 'mute' || e.op === 'only' || e.op === 'pause' ? (days2 ? ` ${days2} 天` : '（直到手動恢復）') : ''}`)
     }
   }
@@ -479,8 +518,45 @@ export function report(events: StoredEvent[], usage: UsageTotals, eff: Effective
     perDay[d] = { prompt: count(of, 'prompt'), turn: count(of, 'turn'), hint: count(of, 'hint'), fixed: count(of, 'fixed'), ignored: count(of, 'ignored') }
   }
   out.push('```json')
-  out.push(JSON.stringify({ vocab: VOCAB_VERSION, from: fromDay, to: toDay, packs: eff.stamp, counts, days: perDay, haikuCalls: usage.calls, fallbacks: usage.fallbacks }))
+  out.push(
+    JSON.stringify({
+      schema: REPORT_SCHEMA,
+      source: 'sidebar-coach',
+      vocab: VOCAB_VERSION,
+      from: fromDay,
+      to: toDay,
+      packs: eff.stamp,
+      use: { days: days.length, sessions, turns, prompts: count(inRange, 'prompt'), last: lastDay ?? null },
+      rules: rows.map(r => {
+        const n = (ev: string) => count(inRange, ev, r.id)
+        return {
+          id: r.id,
+          name: r.name,
+          pack: r.from,
+          kind: isTip(eff, r.id) ? 'tip' : 'habit',
+          good: n('good'),
+          self: n('self'),
+          hint: n('hint'),
+          fixed: n('fixed'),
+          ignored: n('ignored'),
+          silent: n('silent'),
+          tip: n('tip'),
+        }
+      }),
+      metrics: eff.metrics
+        .filter(m => m.per === 'all')
+        .map(m => {
+          const res = evalMetric(m, inRange)
+          return { id: m.id, label: m.label, value: round3(res.value), n: res.denom, enough: enough(m, res) }
+        }),
+      trust: { model: viaHaiku, keyword: viaKeyword, load_errors: problems.length },
+      counts,
+      days: perDay,
+      haikuCalls: usage.calls,
+      fallbacks: usage.fallbacks,
+    }),
+  )
   out.push('```')
-  out.push('本報告只含次數與比例，不含任何訊息原文、檔案路徑或指令。')
+  out.push(opts.topics ? '本報告有次數、比例，以及你打開的卡點時間與主題；不含任何訊息原文、檔案路徑或指令。' : '本報告只含次數與比例，不含任何訊息原文、檔案路徑或指令。')
   return out.join('\n') + '\n'
 }

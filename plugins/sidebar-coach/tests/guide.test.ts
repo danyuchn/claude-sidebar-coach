@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { buildGuide, buildWindow, parseVerdict } from '../hooks/guide'
+import { buildGuide, buildWindow, cleanTopic, parseVerdict, withTopic } from '../hooks/guide'
 import { mergePacks } from '../hooks/pack'
 import { eff, layer, loadDefault } from './kit'
 
@@ -65,4 +65,23 @@ LATEST says hello.
   const props = j.schema.properties as Record<string, unknown>
   expect(Object.keys(props).sort()).toEqual(['flags', 'rework'])
   expect((j.schema.required as string[]).sort()).toEqual(['flags', 'rework'])
+})
+
+test('a topic is asked for only when topics are on, and never changes the cached system text', () => {
+  const j = buildGuide(eff)
+  expect(j.stage2).not.toContain('topic')
+  expect(Object.keys(j.schema.properties as object)).not.toContain('topic')
+  const t = withTopic(j)
+  expect(t.system).toBe(j.system)
+  expect(t.stage2).toContain('"rework": false, "topic": ""}')
+  expect(t.schema.required as string[]).toContain('topic')
+  expect(Object.keys(j.schema.properties as object)).not.toContain('topic')
+  expect(parseVerdict('{"flags":["context"],"rework":false,"topic":"整理會議紀錄"}', t)?.topic).toBe('整理會議紀錄')
+  expect(parseVerdict('{"flags":["context"],"rework":false}', t)?.topic).toBe('')
+})
+
+test('a topic that looks like an address, a path, a link or a figure is dropped whole', () => {
+  expect(cleanTopic(' 整理  會議紀錄\n')).toBe('整理 會議紀錄')
+  for (const bad of ['寫信給 amy@example.com', 'C:\\work\\a.md', '/Users/amy/a', '改 report.docx', '報價 12000 元', '一'.repeat(41), '', 3, null]) expect(cleanTopic(bad)).toBe('')
+  expect(cleanTopic('改|表格')).toBe('改表格')
 })

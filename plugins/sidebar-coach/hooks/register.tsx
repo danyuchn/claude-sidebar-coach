@@ -7,7 +7,7 @@ import { decidePrompt, decideTurnEnd, isSituational, keywordVerdict, replayStrea
 import type { CoachState, Decision } from './decide'
 import { dayKey, emptyUsage, report, summarize, upgrade, VOCAB_VERSION } from './events'
 import type { LogEvent, StoredEvent, UsageTotals } from './events'
-import { buildGuide, buildWindow, parseVerdict, quietVerdict, WINDOW } from './guide'
+import { buildGuide, buildWindow, parseVerdict, quietVerdict, WINDOW, withTopic } from './guide'
 import type { Judge, Verdict } from './guide'
 import { allDiagnostics, mergePacks, parsePack } from './pack'
 import type { Effective, Layer } from './pack'
@@ -62,6 +62,7 @@ type Ctx = {
   rework: ReworkCandidate
   session: string
   turnStart: number | null
+  topic: string // of the latest judged message; '' unless topics are on
 }
 
 function newCtx(): Ctx {
@@ -81,6 +82,7 @@ function newCtx(): Ctx {
     rework: null,
     session: '',
     turnStart: null,
+    topic: '',
   }
 }
 
@@ -196,10 +198,33 @@ async function appendDay($: Engine, key: string, add: StoredEvent[]): Promise<vo
   }
 }
 
+const withoutTopic = <E extends LogEvent>(e: E): E => {
+  const { topic: _topic, ...rest } = e
+  return rest as E
+}
+
+// Topics turned off: the ones already kept go too, so off means none on this computer.
+async function dropTopics($: Engine): Promise<void> {
+  for (const key of (await $.store.keys()).filter(k => k.startsWith('ev:'))) {
+    for (let i = 0; i < 3; i++) {
+      const held = await $.store.get(key, { isVersioned: true })
+      const old = Array.isArray(held.value) ? (held.value as StoredEvent[]) : []
+      if (!old.some(e => e?.topic !== undefined)) break
+      const r = await $.store.set(key, old.map(withoutTopic), { ifVersion: held.version })
+      if (r.isSet) break
+    }
+  }
+}
+
 async function writeEvents($: Engine, ctx: Ctx, log: LogEvent[]): Promise<void> {
   if (log.length === 0) return
   const now = await $.clock.now()
   const t = new Date(now).toISOString()
+  // Another session may have turned topics off since this one read the settings: the store decides.
+  if (log.some(e => e.topic)) {
+    const held = (await $.store.get('settings')) as Settings | undefined
+    if (held?.topics !== true) log = log.map(withoutTopic)
+  }
   await appendDay($, `ev:${dayKey(now)}`, log.map(e => ({ ...e, v: VOCAB_VERSION, t, s: ctx.session })))
 }
 
@@ -272,7 +297,7 @@ async function judge($: Engine, ctx: Ctx, facts: ReturnType<typeof promptFacts>,
     ctx.usage.fallbacks += 1
     return keywordVerdict(ctx.eff, latest, facts, pending)
   }
-  const j = ctx.judge
+  const j = ctx.settings.topics ? withTopic(ctx.judge) : ctx.judge
   const system = [{ text: j.system, cache: true as const }]
   const window = { text: buildWindow(ctx.messages, facts), cache: true as const }
   try {
@@ -302,7 +327,9 @@ async function apply($: Engine, ctx: Ctx, d: Decision, extra: LogEvent[] = []): 
   if (d.band) await update($, band, () => d.band)
   if (newTips.length) await $.store.set('tips', d.state.tipsShown)
   await flushUsage($, ctx)
-  await writeEvents($, ctx, [...extra, ...d.log])
+  const topic = ctx.settings.topics ? ctx.topic : ''
+  const log = topic ? d.log.map(e => (e.ev === 'hint' || e.ev === 'silent' ? { ...e, topic } : e)) : d.log
+  await writeEvents($, ctx, [...extra, ...log])
 }
 
 const muted = async ($: Engine, ctx: Ctx) => mutedNow(ctx.settings, ctx.eff.rules.map(r => r.id), await $.clock.now())
@@ -310,6 +337,7 @@ const muted = async ($: Engine, ctx: Ctx) => mutedNow(ctx.settings, ctx.eff.rule
 async function judgeAndApply($: Engine, ctx: Ctx, facts: ReturnType<typeof promptFacts>, gap: number | null, latest: string): Promise<void> {
   const pending = ctx.coach.pending
   const verdict = await judge($, ctx, facts, pending)
+  if (ctx.messages[ctx.messages.length - 1] === latest) ctx.topic = verdict.topic
   const cls = correctionClass(latest)
   if (facts.rework_window === true) {
     if (verdict.via === 'haiku' && verdict.rework) ctx.rework = { via: 'haiku' }
@@ -403,7 +431,7 @@ async function reportText($: Engine, ctx: Ctx, arg: string): Promise<string> {
   const now = await $.clock.now()
   const events = await readEvents($, now, days)
   const used = ((await $.store.get('usage')) as UsageTotals | undefined) ?? emptyUsage()
-  const md = report(events, used, ctx.eff, now, { from: now - (days - 1) * DAY, to: now, diagnostics: allDiagnostics(ctx.eff) })
+  const md = report(events, used, ctx.eff, now, { from: now - (days - 1) * DAY, to: now, diagnostics: allDiagnostics(ctx.eff), topics: ctx.settings.topics === true })
   const name = `coach-report-${dayKey(now)}.md`
   const path = `${(await $.session.cwd()).replace(/[\\/]+$/, '')}/${name}`
   try {
@@ -411,7 +439,24 @@ async function reportText($: Engine, ctx: Ctx, arg: string): Promise<string> {
   } catch (err) {
     return `報告沒寫成（${String(err).slice(0, 80)}）。`
   }
-  return `已寫好最近 ${days} 天的報告：${name}（在目前的工作資料夾）。把這個檔交給老師就好；裡面只有次數與比例，沒有你打的字。`
+  const what = ctx.settings.topics
+    ? '這份多了「卡點紀錄」：每次卡住的時間和一句主題。交出去前先打開看一眼，不想給的列刪掉就好；沒有你打的原話。'
+    : '把這個檔交給老師就好；裡面只有次數與比例，沒有你打的字。'
+  return `已寫好最近 ${days} 天的報告：${name}（在目前的工作資料夾）。${what}`
+}
+
+async function topicsText($: Engine, ctx: Ctx, arg: string): Promise<string> {
+  const isOn = /^(on|開|打開|開啟)$/i.test(arg)
+  if (!isOn && !/^(off|關|關掉|關閉)$/i.test(arg)) {
+    return `卡點紀錄：目前是${ctx.settings.topics ? '開' : '關'}的。\n打開後，每次卡住會多記時間和一句主題（例如「整理會議紀錄」），寫進 /coach report，讓老師課前知道你卡在哪種工作。\n打開：/coach topics on；關掉並刪掉記過的主題：/coach topics off`
+  }
+  ctx.settings = { ...ctx.settings, topics: isOn }
+  await $.store.set('settings', ctx.settings)
+  await writeEvents($, ctx, [{ ev: 'setting', op: isOn ? 'topics_on' : 'topics_off', rules: '', days: 0 }])
+  if (isOn) return '已打開卡點紀錄。之後每次卡住，會多記時間和一句主題，只存在你的電腦。主題是模型寫的概括，不是你的原話；已經要求它不寫人名、公司和檔名，但交報告前還是先看一眼，不想給的就刪掉。\n關掉：/coach topics off'
+  ctx.topic = ''
+  await dropTopics($)
+  return '已關掉卡點紀錄，記過的主題也刪掉了。次數照常記。'
 }
 
 async function freeText($: Engine, ctx: Ctx, text: string): Promise<string> {
@@ -436,7 +481,7 @@ async function freeText($: Engine, ctx: Ctx, text: string): Promise<string> {
   return res.echo
 }
 
-const HELP = '/coach 看紀錄摘要；/coach list 看規則；/coach report 寫報告給老師；/coach install <檔案> 安裝教練包；/coach uninstall <包名>；/coach reset 清空紀錄；也可以直接說「/coach 先關掉某條一週」。'
+const HELP = '/coach 看紀錄摘要；/coach list 看規則；/coach report 寫報告給老師；/coach topics on 讓報告多記卡點時間和主題（預設關）；/coach install <檔案> 安裝教練包；/coach uninstall <包名>；/coach reset 清空紀錄；也可以直接說「/coach 先關掉某條一週」。'
 
 export const register: Register = on => {
   const ctx = newCtx()
@@ -486,6 +531,8 @@ export const register: Register = on => {
         return say(await listText($, ctx))
       case 'report':
         return say(await reportText($, ctx, arg.trim()))
+      case 'topics':
+        return say(await topicsText($, ctx, arg.trim()))
       case 'help':
         return say(HELP)
       default:
@@ -500,6 +547,7 @@ export const register: Register = on => {
     ctx.messages = [...ctx.messages, e.text].slice(-WINDOW)
     ctx.history = afterPrompt(ctx.history, e.text)
     ctx.rework = null
+    ctx.topic = ''
     if (!e.turnId) ctx.turnStart = now
     const facts = promptFacts(ctx.history, now, Boolean(e.turnId), ctx.coach.pending)
     const gap = typeof facts.seconds_since_ai_finished === 'number' ? facts.seconds_since_ai_finished : null

@@ -53,3 +53,9 @@ test('the model answer is checked: unknown ops and rule ids are dropped', () => 
   const ask = parserAsk(eff)
   expect(ask.system).toContain('check — 先看再放行')
 })
+
+test('turning every hint back on leaves the topics choice as it was', () => {
+  const r = applyOp({ muted: { check: 0 }, paused: 0, topics: true }, { op: 'resume', rules: [], days: 0 }, rules, NOW)
+  expect(r.settings).toEqual({ muted: {}, paused: null, topics: true })
+  expect(emptySettings().topics).toBeUndefined()
+})

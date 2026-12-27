@@ -30,10 +30,11 @@ export type Verdict = {
   didWell: RuleId[]
   variant: Record<RuleId, string>
   rework: boolean
+  topic: string // '' unless the learner turned topics on
   via: 'haiku' | 'keyword'
 }
 
-export const quietVerdict = (): Verdict => ({ flags: [], improved: [], didWell: [], variant: {}, rework: false, via: 'haiku' })
+export const quietVerdict = (): Verdict => ({ flags: [], improved: [], didWell: [], variant: {}, rework: false, topic: '', via: 'haiku' })
 
 const INTRO = `You watch a learner working with an AI agent in Claude Code, and you judge a few habits their teacher cares about. You never talk to the learner; you only label what you see. Most messages are fine: label a sticking point only when you are fairly sure, because a wrong hint teaches the learner to ignore the coach.
 
@@ -103,6 +104,30 @@ export function buildGuide(eff: Effective): Judge {
   return { system, stage1, stage2, schema, flagIds, wellIds, fixIds, variants }
 }
 
+// Asked for only while the learner has topics on (/coach topics on): one general phrase about the
+// work at hand, so a teacher can place a sticking point. Kept out of the cached system text.
+const TOPIC_ASK =
+  '- topic: what the learner is working on, as one general phrase of at most 20 characters (or 8 English words) in the language of LATEST, such as "整理會議紀錄". Say the kind of work only: no names of people, companies, products, files or places, no numbers, and no quoted words.'
+
+export function withTopic(j: Judge): Judge {
+  const schema = j.schema as { required: string[]; properties: Record<string, unknown> }
+  return {
+    ...j,
+    stage2: `${j.stage2.replace(', "rework": false}', ', "rework": false, "topic": ""}').replace('{"rework": false}', '{"rework": false, "topic": ""}')}\n${TOPIC_ASK}`,
+    schema: { ...j.schema, required: [...schema.required, 'topic'], properties: { ...schema.properties, topic: { type: 'string' } } },
+  }
+}
+
+// The model's phrase, held to what the learner was promised: short, one line, nothing that looks like
+// an address, a path, a link or a number. Anything else is dropped whole rather than trimmed.
+const TOPIC_CHARS = 40
+export function cleanTopic(v: unknown): string {
+  if (typeof v !== 'string') return ''
+  const t = v.replace(/\s+/g, ' ').replace(/[|`<>]/g, '').trim()
+  if (t.length === 0 || t.length > TOPIC_CHARS || /[@\\/]|\d{2,}|\.\w{2,4}\b/.test(t)) return ''
+  return t
+}
+
 const show = (v: Facts[string] | undefined) => (v === null || v === undefined ? 'unknown' : typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v))
 
 export function buildWindow(messages: string[], facts: Facts): string {
@@ -131,7 +156,7 @@ export function parseVerdict(text: string, judge: Judge): Verdict | null {
       const v = rv[id]
       if (typeof v === 'string' && keys.includes(v)) variant[id] = v
     }
-    return { flags, improved: pick(r.improved, judge.fixIds), didWell, variant, rework: r.rework === true, via: 'haiku' }
+    return { flags, improved: pick(r.improved, judge.fixIds), didWell, variant, rework: r.rework === true, topic: cleanTopic(r.topic), via: 'haiku' }
   } catch {
     return null
   }

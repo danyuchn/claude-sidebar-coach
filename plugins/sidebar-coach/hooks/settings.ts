@@ -5,7 +5,11 @@
 import type { RuleId } from '../types'
 import type { Effective } from './pack'
 
-export type Settings = { muted: Record<RuleId, number>; paused: number | null } // epoch ms it ends; 0: until turned back on
+export type Settings = {
+  muted: Record<RuleId, number> // epoch ms it ends; 0: until turned back on
+  paused: number | null
+  topics?: boolean // off unless the learner turned it on
+}
 export type Op = { op: 'mute' | 'unmute' | 'only' | 'pause' | 'resume' | 'none'; rules: RuleId[]; days: number }
 export type RuleName = { id: RuleId; name: string }
 
@@ -74,7 +78,7 @@ export function applyOp(s: Settings, op: Op, rules: RuleName[], now: number): { 
         for (const id of valid) delete muted[id]
         return { settings: { ...s, muted }, echo: `已恢復：${named(valid)}會照常提醒。`, changed: true }
       }
-      return { settings: { muted: {}, paused: null }, echo: '已恢復：全部規則照常提醒。', changed: true }
+      return { settings: { ...s, muted: {}, paused: null }, echo: '已恢復：全部規則照常提醒。', changed: true }
     }
     default:
       return keep('沒聽懂要改什麼設定，什麼都沒改。（這裡只能開關提醒，改不了規則內容）')
