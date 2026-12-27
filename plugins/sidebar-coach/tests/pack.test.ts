@@ -2,7 +2,9 @@ import { expect, test } from 'claude-code/testing'
 
 import { DEFAULT_PACK } from '../packs/default'
 import { mergePacks, parsePack } from '../hooks/pack'
+import { keywordVerdict } from '../hooks/decide'
 import { layer } from './kit'
+import { ADVANCED_PACK } from './advanced.gen'
 import { TEMPLATE_PACK } from './template.gen'
 
 const head = (id = 'p') => `---\npack: ${id}\n---\n`
@@ -93,4 +95,33 @@ test('the coach.md template parses and shows disable, an override and a new rule
   expect(eff.rules.find(x => x.id === 'check')?.from).toBe('my-coach')
   expect(eff.rules.find(x => x.id === 'source')?.from).toBe('my-coach')
   expect(eff.rules.length).toBe(8)
+})
+
+const advanced = () => mergePacks([layer(DEFAULT_PACK), layer(ADVANCED_PACK, 'installed')])
+
+test('the advanced pack parses cleanly: two overrides, six new rules, three beginner rules off', () => {
+  const r = parsePack(ADVANCED_PACK, 'advanced')
+  expect(r.diagnostics).toEqual([])
+  expect(r.pack?.rules.map(x => x.id)).toEqual(['context', 'options', 'check', 'bundle', 'autorun', 'rulebook', 'prune', 'status'])
+  const eff = advanced()
+  expect(eff.rules.map(x => x.id).sort()).toEqual(['autorun', 'batch', 'bundle', 'check', 'context', 'harness', 'options', 'prune', 'rulebook', 'status', 'undo'])
+  expect(eff.rules.find(x => x.id === 'check')?.from).toBe('advanced')
+  for (const x of r.pack?.rules ?? []) if (!x.cheer || !x.well || !x.fixed || !x.examples) throw new Error(`${x.id} is missing a block`)
+})
+
+test('the advanced pack also works on keywords alone', () => {
+  const base = { ai_changed: false, quick_reply: false, ai_irreversible: false, harness_written: false }
+  const flags = (text: string, facts = {}) => keywordVerdict(advanced(), text, { ...base, ...facts }, []).flags
+  expect(flags('這頁看起來怪怪的，再改一下', { ai_changed: true })).toEqual(['options'])
+  expect(flags('這頁看起來怪怪的，做三個版本給我挑', { ai_changed: true })).toEqual([])
+  expect(flags('整理完客戶名單就直接寄出去，全部你決定，不用問我', { ai_changed: true })).toEqual(['bundle'])
+  expect(flags('整理名單、寫好信都你決定，不用問我，寄出前先給我看', { ai_changed: true })).toEqual([])
+  expect(flags('筆記怎麼分類全部你決定，不用問我', { ai_changed: true })).toEqual([])
+  expect(flags('以後每天早上自動幫我回客戶的信', { ai_changed: true })).toEqual(['autorun'])
+  expect(flags('規則都寫了它還是不聽，再加一條寫嚴一點', { ai_changed: true })).toEqual(['prune'])
+  expect(flags('以後報告都用表格，寫進 CLAUDE.md', { ai_changed: true })).toEqual([])
+  expect(flags('我好像有設過備份，忘了，你就再設一個', { ai_changed: true })).toEqual(['status'])
+  expect(flags('好，下一件', { ai_changed: true, quick_reply: true, ai_irreversible: true })).toEqual(['check'])
+  expect(flags('好，下一件', { ai_changed: true, quick_reply: true })).toEqual([])
+  expect(flags('好，再來幫我看下一封信', { ai_changed: true, harness_written: true })).toEqual(['rulebook'])
 })

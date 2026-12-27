@@ -71,6 +71,8 @@ The report ends with a JSON block in a fixed shape: the same keys whatever pack 
 
 Start from [`plugins/sidebar-coach/packs/template.md`](plugins/sidebar-coach/packs/template.md): copy it, rename it `coach.md`, and follow the notes inside. It shows the three things a pack does: switch off a default rule, replace one, and add one. The full default pack, [`packs/default.md`](plugins/sidebar-coach/packs/default.md), is a worked example.
 
+If you already work with AI every day and the default hints feel too basic, install [`packs/advanced.md`](plugins/sidebar-coach/packs/advanced.md) (`/coach install` and the file's path). It watches eight things: stating the end state and what counts as done, looking at a few finished versions when you cannot name your standard, stopping only for what cannot be taken back, carving one-way steps out of a blanket go-ahead, accepting a run before scheduling it, reading what the AI wrote into your instruction files, cutting rules before adding one, and asking how things stand before deciding.
+
 Each rule is mostly four parts:
 
 - `### criteria`: what counts as a sticking point and what does not, for the judging model. Concrete example sentences work best.
@@ -137,7 +139,7 @@ claude plugin validate plugins/sidebar-coach
 claude plugin test plugins/sidebar-coach
 ```
 
-After editing `packs/default.md`, `packs/template.md` or anything in `hooks/`, run `node scripts/embed.mjs`: it embeds the default pack in `packs/default.ts` (what the coach reads when it runs) and refreshes the copies the tests read; `--check` only reports whether they are stale. One test is a guard: it fails if any rule name, hint or cheer from the default pack appears in the program's code, so rule text lives only in packs.
+After editing `default.md`, `template.md` or `advanced.md` in `packs/`, or anything in `hooks/`, run `node scripts/embed.mjs`: it embeds the default pack in `packs/default.ts` (what the coach reads when it runs) and refreshes the copies the tests read; `--check` only reports whether they are stale. One test is a guard: it fails if any rule name, hint or cheer from the default pack appears in the program's code, so rule text lives only in packs.
 
 `tsc -p plugins/sidebar-coach` type-checks once the mod has loaded (the engine lays its types in `.claude-plugin/types/`).
 

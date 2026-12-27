@@ -4,6 +4,7 @@
 //   packs/default.ts              the default pack's text, embedded (packs/default.md is the source)
 //   tests/engine-sources.gen.ts   the engine's own source text, for the decoupling guard test
 //   tests/template.gen.ts         packs/template.md, so a test can check the template parses
+//   tests/advanced.gen.ts         packs/advanced.md, for the same reason
 // Run after editing packs/default.md or anything in hooks/:  node scripts/embed.mjs
 // Check without writing (exits 1 when stale):                node scripts/embed.mjs --check
 import { readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs'
@@ -27,6 +28,9 @@ outputs.push([join(mod, 'tests', 'engine-sources.gen.ts'), `${header}export cons
 
 const template = readFileSync(join(mod, 'packs', 'template.md'), 'utf8')
 outputs.push([join(mod, 'tests', 'template.gen.ts'), `${header}// Source: packs/template.md\nexport const TEMPLATE_PACK: string = ${JSON.stringify(template)}\n`])
+
+const advanced = readFileSync(join(mod, 'packs', 'advanced.md'), 'utf8')
+outputs.push([join(mod, 'tests', 'advanced.gen.ts'), `${header}// Source: packs/advanced.md\nexport const ADVANCED_PACK: string = ${JSON.stringify(advanced)}\n`])
 
 let stale = 0
 for (const [path, text] of outputs) {

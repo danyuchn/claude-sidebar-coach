@@ -71,6 +71,8 @@
 
 從 [`plugins/sidebar-coach/packs/template.md`](plugins/sidebar-coach/packs/template.md) 開始：複製一份、改名成 `coach.md`、照裡面的說明改。範本示範了三件事：關掉預設的一條規則、改寫一條、新增一條。完整的預設包在 [`packs/default.md`](plugins/sidebar-coach/packs/default.md)，可以當範例看。
 
+已經每天用 AI 做事、嫌預設提醒太基本的人，可以改裝 [`packs/advanced.md`](plugins/sidebar-coach/packs/advanced.md)（`/coach install` 加上檔案路徑）。它只盯八件事：講終點和合格條件、說不出標準就先看幾個成品、收不回來的才停下來看、整包授權先拆開、驗收過再設排程、說明書被改了要看、規則先減再加、搞不清現況先問現況。
+
 每條規則主要寫四段：
 
 - `### criteria`：什麼算卡點、什麼不算，寫給判斷用的模型看。舉具體的句子例子最準。
@@ -137,7 +139,7 @@ claude plugin validate plugins/sidebar-coach
 claude plugin test plugins/sidebar-coach
 ```
 
-改了 `packs/default.md`、`packs/template.md` 或 `hooks/` 之後先跑 `node scripts/embed.mjs`：它把預設包嵌進 `packs/default.ts`（教練執行時讀這份），也更新測試用的副本；`node scripts/embed.mjs --check` 只檢查不寫入。測試裡有一條守門：程式碼裡出現任何預設包的規則名稱、提示或鼓勵文字就會失敗，規則的文字只能放在包裡。
+改了 `packs/` 裡的 `default.md`、`template.md`、`advanced.md` 或 `hooks/` 之後先跑 `node scripts/embed.mjs`：它把預設包嵌進 `packs/default.ts`（教練執行時讀這份），也更新測試用的副本；`node scripts/embed.mjs --check` 只檢查不寫入。測試裡有一條守門：程式碼裡出現任何預設包的規則名稱、提示或鼓勵文字就會失敗，規則的文字只能放在包裡。
 
 mod 載入過一次後，可以用 `tsc -p plugins/sidebar-coach` 檢查型別（引擎會把型別放在 `.claude-plugin/types/`）。
 
