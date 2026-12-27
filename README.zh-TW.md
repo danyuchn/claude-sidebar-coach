@@ -47,7 +47,8 @@
 | `/coach list` | 現在用了哪幾層包、生效的規則有哪些、哪些沒載入及原因 |
 | `/coach report` | 寫一份給老師看的報告（`coach-report-日期.md`）到目前的工作資料夾，預設最近 28 天；`/coach report 7` 只看 7 天 |
 | `/coach topics on` | 讓報告多記「卡點紀錄」：每次卡住的時間，和一句主題（例如「整理會議紀錄」）。預設關閉；`/coach topics off` 關掉，並刪掉記過的主題 |
-| `/coach install <檔案>` | 安裝一份教練包 |
+| `/coach pack advanced` | 打開內建的進階包，疊在預設包上；`/coach pack default` 切回只用預設包，`/coach pack` 看目前用哪個 |
+| `/coach install <檔案>` | 安裝老師或課程給你的教練包 |
 | `/coach uninstall <包名>` | 移除一份安裝過的包 |
 | `/coach reset` | 清空紀錄（安裝的包和設定不動） |
 | `/coach <一句話>` | 用自己的話調整提醒，例如「/coach 先關掉先看再放行一週」「/coach 這週只提醒交代脈絡」「/coach 全部暫停到明天」「/coach 全部恢復」。設定馬上生效，教練會回你改了什麼、到什麼時候、怎麼恢復。這裡只能開關提醒，改不了規則內容 |
@@ -71,7 +72,7 @@
 
 從 [`plugins/sidebar-coach/packs/template.md`](plugins/sidebar-coach/packs/template.md) 開始：複製一份、改名成 `coach.md`、照裡面的說明改。範本示範了三件事：關掉預設的一條規則、改寫一條、新增一條。完整的預設包在 [`packs/default.md`](plugins/sidebar-coach/packs/default.md)，可以當範例看。
 
-已經每天用 AI 做事、嫌預設提醒太基本的人，可以在上面加裝 [`packs/advanced.md`](plugins/sidebar-coach/packs/advanced.md)（`/coach install` 加上檔案路徑）。預設的提醒都還在，另外多盯八件事（其中兩件取代預設的「交代脈絡」和「先看再放行」）：講終點和合格條件、說不出標準就先看幾個成品、收不回來的才停下來看、整包授權先拆開、驗收過再設排程、說明書被改了要看、先改現有的規則再考慮加、搞不清現況先問現況。
+已經每天用 AI 做事、嫌預設提醒太基本的人，可以打 `/coach pack advanced` 打開內建的進階包（內容在 [`packs/advanced.md`](plugins/sidebar-coach/packs/advanced.md)）。預設的提醒都還在，另外多盯九件事（其中兩件取代預設的「交代脈絡」和「先看再放行」）：講終點和合格條件、說不出標準就先看幾個成品、收不回來的才停下來看、整包授權先拆開、驗收過再設排程、說明書被改了要看、先改現有的規則再考慮加、搞不清現況先問現況、給別人用之前自己先試一遍。
 
 每條規則主要寫四段：
 
@@ -139,7 +140,7 @@ claude plugin validate plugins/sidebar-coach
 claude plugin test plugins/sidebar-coach
 ```
 
-改了 `packs/` 裡的 `default.md`、`template.md`、`advanced.md` 或 `hooks/` 之後先跑 `node scripts/embed.mjs`：它把預設包嵌進 `packs/default.ts`（教練執行時讀這份），也更新測試用的副本；`node scripts/embed.mjs --check` 只檢查不寫入。測試裡有一條守門：程式碼裡出現任何預設包的規則名稱、提示或鼓勵文字就會失敗，規則的文字只能放在包裡。
+改了 `packs/` 裡的 `default.md`、`template.md`、`advanced.md` 或 `hooks/` 之後先跑 `node scripts/embed.mjs`：它把內建的兩份包嵌進 `packs/default.ts` 和 `packs/advanced.ts`（教練執行時讀這份），也更新測試用的副本；`node scripts/embed.mjs --check` 只檢查不寫入。測試裡有一條守門：程式碼裡出現任何預設包的規則名稱、提示或鼓勵文字就會失敗，規則的文字只能放在包裡。
 
 mod 載入過一次後，可以用 `tsc -p plugins/sidebar-coach` 檢查型別（引擎會把型別放在 `.claude-plugin/types/`）。
 

@@ -1,16 +1,16 @@
 ---
 pack: advanced
 name: 進階教練包
-version: 1
+version: 2
 vocab: 1
 ---
 
-這份給已經每天用 AI 做事的人。安裝：在 Claude Code 裡打 /coach install 加上這個檔案的路徑。
+這份給已經每天用 AI 做事的人，外掛裡已經內建：打 /coach pack advanced 打開，/coach pack default 切回只用預設包。
 
 這份疊在預設包上面，預設的提醒都還在。多了或換了這些：
 - 「交代脈絡」換成「講終點和合格條件」。
 - 「先看再放行」換成「收不回來的才停下來看」：改得回來的事放手讓它做，不再每次提醒。
-- 新增六條：說不出標準時怎麼辦、混在一起的授權、排程、說明書被改、規則越加越多、搞不清現況。
+- 新增七條：說不出標準時怎麼辦、混在一起的授權、排程、說明書被改、規則越加越多、搞不清現況、給別人用之前先試。
 
 ## about
 The learner already uses an AI agent for real work every day. The habits this pack adds come from what their teacher, Dustin, still corrects at this stage: judging a result when they cannot yet say what good looks like, keeping their instruction files lean, and handing over decisions without handing over the ones that cannot be taken back. A one-way door is something that cannot be taken back: sending or publishing to other people, money, deleting without a backup, permissions, a system other people rely on. Everything else is a two-way door, and letting the AI do it without looking is right, not a slip.
@@ -312,3 +312,39 @@ Asked for the current state before deciding, with no hint pending.
 - flag_absent: 先(查|看|告訴|說|列|確認)|現況|現在(是)?什麼
 - well: 先(查|告訴我|列出).{0,12}(現在|現況|狀況)
 - fixed: 先(查|看|告訴|列|確認)|現況|現在(是)?什麼
+
+## rule: tryout
+- name: 給別人用之前，自己先試一遍
+- max_hints: 2
+- ignore_limit: 2
+
+### criteria
+Dustin: "真人試打不能省，因為真人才是唯一的標準".
+Sticking point: LATEST hands something the AI made for people to USE — a quiz, a form, a survey, instructions to follow, a small tool, a workflow — over to other people, and nothing in the recent messages shows that the learner or another person has gone through it. The AI saying it checked its own work does not count.
+Not a sticking point:
+- it is only to be read (a letter, a summary, a report, a post);
+- LATEST says someone tried it, asks for a way to try it first, or hands it to one person in order to test it;
+- the learner is still making it and is not handing it over yet.
+
+### examples
+"題目都檢查過了吧？那就發給全班" → sticking point.
+"我自己填過一次，第三題看不懂，改完再發給全班" → doing well.
+"先給一位同事試填，沒問題再發給大家" → doing well.
+
+### fixed
+They tried it themselves, asked one person to try it, or asked for a way to try it before handing it over.
+
+### well
+Had a person go through it before handing it to others, with no hint pending.
+
+### hint
+這是要給別人用的。發出去之前，自己從頭做一遍，或先找一個人試；它說檢查過了，不等於真人用得順。
+
+### cheer
+有真人先試過，別人拿到才不會卡住。
+
+### keywords
+- flag: (發|傳|寄|交|分享|開放|公布)(給|出去|到)
+- flag: 題目|考題|測驗|表單|問卷|流程|操作說明|小工具
+- flag_absent: 試(做|填|跑|用|過|一)|(做|填|跑|用)過|先給我|一位|一個人
+- fixed: 試(做|填|跑|用|過|一)|(做|填|跑|用)過|一位|一個人

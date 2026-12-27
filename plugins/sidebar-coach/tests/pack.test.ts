@@ -4,7 +4,7 @@ import { DEFAULT_PACK } from '../packs/default'
 import { mergePacks, parsePack } from '../hooks/pack'
 import { keywordVerdict } from '../hooks/decide'
 import { layer } from './kit'
-import { ADVANCED_PACK } from './advanced.gen'
+import { ADVANCED_PACK } from '../packs/advanced'
 import { TEMPLATE_PACK } from './template.gen'
 
 const head = (id = 'p') => `---\npack: ${id}\n---\n`
@@ -99,12 +99,12 @@ test('the coach.md template parses and shows disable, an override and a new rule
 
 const advanced = () => mergePacks([layer(DEFAULT_PACK), layer(ADVANCED_PACK, 'installed')])
 
-test('the advanced pack parses cleanly: two overrides, six new rules, every default rule kept', () => {
+test('the advanced pack parses cleanly: two overrides, seven new rules, every default rule kept', () => {
   const r = parsePack(ADVANCED_PACK, 'advanced')
   expect(r.diagnostics).toEqual([])
-  expect(r.pack?.rules.map(x => x.id)).toEqual(['context', 'options', 'check', 'bundle', 'autorun', 'rulebook', 'prune', 'status'])
+  expect(r.pack?.rules.map(x => x.id)).toEqual(['context', 'options', 'check', 'bundle', 'autorun', 'rulebook', 'prune', 'status', 'tryout'])
   const eff = advanced()
-  expect(eff.rules.map(x => x.id).sort()).toEqual(['autorun', 'batch', 'bundle', 'check', 'context', 'harness', 'options', 'plain', 'prune', 'restart', 'rulebook', 'sample', 'status', 'undo'])
+  expect(eff.rules.map(x => x.id).sort()).toEqual(['autorun', 'batch', 'bundle', 'check', 'context', 'harness', 'options', 'plain', 'prune', 'restart', 'rulebook', 'sample', 'status', 'tryout', 'undo'])
   expect(eff.rules.find(x => x.id === 'check')?.from).toBe('advanced')
   for (const x of r.pack?.rules ?? []) if (!x.cheer || !x.well || !x.fixed || !x.examples) throw new Error(`${x.id} is missing a block`)
 })
@@ -119,6 +119,8 @@ test('the advanced pack also works on keywords alone', () => {
   expect(flags('筆記怎麼分類全部你決定，不用問我', { ai_changed: true })).toEqual([])
   expect(flags('以後每天早上自動幫我回客戶的信', { ai_changed: true })).toEqual(['autorun'])
   expect(flags('規則都寫了它還是不聽，再加一條寫嚴一點', { ai_changed: true })).toEqual(['prune'])
+  expect(flags('題目都檢查過了吧，那就發給全班', { ai_changed: true })).toEqual(['tryout'])
+  expect(flags('這份問卷我自己填過了，發給全班', { ai_changed: true })).toEqual([])
   expect(flags('以後報告都用表格，寫進 CLAUDE.md', { ai_changed: true })).toEqual([])
   expect(flags('我好像有設過備份，忘了，你就再設一個', { ai_changed: true })).toEqual(['status'])
   expect(flags('好，下一件', { ai_changed: true, quick_reply: true, ai_irreversible: true })).toEqual(['check'])

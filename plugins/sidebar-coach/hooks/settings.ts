@@ -8,6 +8,7 @@ import type { Effective } from './pack'
 export type Settings = {
   muted: Record<RuleId, number> // epoch ms it ends; 0: until turned back on
   paused: number | null
+  advanced?: boolean // the built-in advanced pack, on top of the default one (/coach pack)
   topics?: boolean // off unless the learner turned it on
   topicsGen?: number // goes up each time topics are turned off: a phrase from before then is never kept
 }

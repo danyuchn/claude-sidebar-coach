@@ -47,7 +47,8 @@ An upper layer can replace a lower rule (write one with the same id; the whole r
 | `/coach list` | Which pack layers are in use, which rules apply, and what did not load and why |
 | `/coach report` | Writes a report for your teacher (`coach-report-<date>.md`) into your working folder, last 28 days; `/coach report 7` covers 7 days |
 | `/coach topics on` | Adds a "sticking points" table to the report: when you got stuck, and one general phrase about the work (such as "writing meeting notes"). Off by default; `/coach topics off` turns it off and deletes the phrases already kept |
-| `/coach install <file>` | Installs a coaching pack |
+| `/coach pack advanced` | Turns on the built-in advanced pack, on top of the default one; `/coach pack default` goes back to the default alone, `/coach pack` shows which is in use |
+| `/coach install <file>` | Installs a pack from your teacher or course |
 | `/coach uninstall <pack>` | Removes an installed pack |
 | `/coach reset` | Clears the record (installed packs and settings stay) |
 | `/coach <a sentence>` | Adjust the hints in your own words, such as "turn off check-before-approving for a week", "only remind me about context this week", "pause everything until tomorrow", "turn everything back on". It takes effect at once and tells you what changed, until when, and how to undo it. It can only switch hints on and off, never change what a rule says |
@@ -71,7 +72,7 @@ The report ends with a JSON block in a fixed shape: the same keys whatever pack 
 
 Start from [`plugins/sidebar-coach/packs/template.md`](plugins/sidebar-coach/packs/template.md): copy it, rename it `coach.md`, and follow the notes inside. It shows the three things a pack does: switch off a default rule, replace one, and add one. The full default pack, [`packs/default.md`](plugins/sidebar-coach/packs/default.md), is a worked example.
 
-If you already work with AI every day and the default hints feel too basic, install [`packs/advanced.md`](plugins/sidebar-coach/packs/advanced.md) (`/coach install` and the file's path). It goes on top of the default pack, whose hints all stay, and watches eight more things (two of them replace the default context and check rules): stating the end state and what counts as done, looking at a few finished versions when you cannot name your standard, stopping only for what cannot be taken back, carving one-way steps out of a blanket go-ahead, accepting a run before scheduling it, reading what the AI wrote into your instruction files, revising the rule already there before adding another, and asking how things stand before deciding.
+If you already work with AI every day and the default hints feel too basic, type `/coach pack advanced` to turn on the built-in advanced pack ([`packs/advanced.md`](plugins/sidebar-coach/packs/advanced.md)). It goes on top of the default pack, whose hints all stay, and watches nine more things (two of them replace the default context and check rules): stating the end state and what counts as done, looking at a few finished versions when you cannot name your standard, stopping only for what cannot be taken back, carving one-way steps out of a blanket go-ahead, accepting a run before scheduling it, reading what the AI wrote into your instruction files, revising the rule already there before adding another, asking how things stand before deciding, and trying a thing yourself before others use it.
 
 Each rule is mostly four parts:
 
@@ -139,7 +140,7 @@ claude plugin validate plugins/sidebar-coach
 claude plugin test plugins/sidebar-coach
 ```
 
-After editing `default.md`, `template.md` or `advanced.md` in `packs/`, or anything in `hooks/`, run `node scripts/embed.mjs`: it embeds the default pack in `packs/default.ts` (what the coach reads when it runs) and refreshes the copies the tests read; `--check` only reports whether they are stale. One test is a guard: it fails if any rule name, hint or cheer from the default pack appears in the program's code, so rule text lives only in packs.
+After editing `default.md`, `template.md` or `advanced.md` in `packs/`, or anything in `hooks/`, run `node scripts/embed.mjs`: it embeds the two built-in packs in `packs/default.ts` and `packs/advanced.ts` (what the coach reads when it runs) and refreshes the copies the tests read; `--check` only reports whether they are stale. One test is a guard: it fails if any rule name, hint or cheer from the default pack appears in the program's code, so rule text lives only in packs.
 
 `tsc -p plugins/sidebar-coach` type-checks once the mod has loaded (the engine lays its types in `.claude-plugin/types/`).
 

@@ -1,6 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface as Engine, Register } from 'claude-code'
 
+import { ADVANCED_PACK } from '../packs/advanced'
 import { DEFAULT_PACK } from '../packs/default'
 import type { Band, Counts, RuleId } from '../types'
 import { decidePrompt, decideTurnEnd, isSituational, keywordVerdict, replayStreaks, shouldJudge } from './decide'
@@ -94,6 +95,8 @@ function defaultLayer(): Layer {
   return { origin: 'default', label: '內建預設包', pack: r.pack, diagnostics: r.diagnostics }
 }
 
+const advancedLayer = (): Layer => ({ origin: 'installed', label: '內建進階包', ...parsePack(ADVANCED_PACK, 'advanced') })
+
 // ---------- the three layers ----------
 
 async function homeDir($: Engine): Promise<string> {
@@ -146,7 +149,9 @@ async function storedPacks($: Engine): Promise<StoredPack[]> {
 }
 
 async function load($: Engine, ctx: Ctx, cwd?: string): Promise<void> {
+  ctx.settings = ((await $.store.get('settings')) as Settings | undefined) ?? emptySettings()
   const layers: Layer[] = [defaultLayer()]
+  if (ctx.settings.advanced) layers.push(advancedLayer())
   for (const p of await storedPacks($)) {
     const r = parsePack(p.text, `已安裝 ${p.id}`)
     layers.push({ origin: 'installed', label: `已安裝 ${p.id}`, pack: r.pack, diagnostics: r.diagnostics })
@@ -164,7 +169,6 @@ async function load($: Engine, ctx: Ctx, cwd?: string): Promise<void> {
     ctx.judge = buildGuide(ctx.eff)
     ctx.judgeKey = key
   }
-  ctx.settings = ((await $.store.get('settings')) as Settings | undefined) ?? emptySettings()
 }
 
 // coach.md changed since it was read: read the layers again.
@@ -418,6 +422,23 @@ async function install($: Engine, ctx: Ctx, arg: string): Promise<string> {
   return lines.join('\n')
 }
 
+// The built-in packs need no file: the default one is always there, the advanced one goes on top of it.
+async function packText($: Engine, ctx: Ctx, arg: string): Promise<string> {
+  const isOn = /^(advanced|進階)$/i.test(arg)
+  if (!isOn && !/^(default|預設)$/i.test(arg)) {
+    return `內建教練包：目前是${ctx.settings.advanced ? '預設包＋進階包' : '只用預設包'}。\n/coach pack advanced：打開進階包，疊在預設包上，給已經每天用 AI 做事的人。\n/coach pack default：切回只用預設包。\n老師給你的包和資料夾裡的 coach.md 不受影響；看有哪些規則打 /coach list。`
+  }
+  const was = ctx.settings.advanced === true
+  if (!(await changeSettings($, ctx, s => ({ ...s, advanced: isOn })))) return '設定沒存成，請再打一次。'
+  // A copy installed from the file earlier would hide the built-in one, or stay behind after switching back.
+  const list = await storedPacks($)
+  const hadCopy = list.some(p => p.id === 'advanced')
+  if (hadCopy) await $.store.set('packs', list.filter(p => p.id !== 'advanced'))
+  if (was !== isOn || hadCopy) await writeEvents($, ctx, [{ ev: 'pack', op: isOn ? 'install' : 'uninstall', id: 'advanced' }])
+  await load($, ctx)
+  return isOn ? '已打開進階包，疊在預設包上面。看有哪些規則：/coach list\n切回只用預設包：/coach pack default' : '已切回只用預設包，紀錄都還在。\n再打開進階包：/coach pack advanced'
+}
+
 async function uninstall($: Engine, ctx: Ctx, id: string): Promise<string> {
   const list = await storedPacks($)
   if (!list.some(p => p.id === id)) return list.length ? `沒有叫 ${id || '（空白）'} 的包。已安裝：${list.map(p => p.id).join('、')}` : '目前沒有安裝任何教練包。'
@@ -507,7 +528,7 @@ async function freeText($: Engine, ctx: Ctx, text: string): Promise<string> {
   return res.echo
 }
 
-const HELP = '/coach 看紀錄摘要；/coach list 看規則；/coach report 寫報告給老師；/coach topics on 讓報告多記卡點時間和主題（預設關）；/coach install <檔案> 安裝教練包；/coach uninstall <包名>；/coach reset 清空紀錄；也可以直接說「/coach 先關掉某條一週」。'
+const HELP = '/coach 看紀錄摘要；/coach list 看規則；/coach report 寫報告給老師；/coach topics on 讓報告多記卡點時間和主題（預設關）；/coach pack advanced 打開內建進階包（/coach pack default 切回）；/coach install <檔案> 安裝老師給的包；/coach uninstall <包名>；/coach reset 清空紀錄；也可以直接說「/coach 先關掉某條一週」。'
 
 export const register: Register = on => {
   const ctx = newCtx()
@@ -557,6 +578,8 @@ export const register: Register = on => {
         return say(await listText($, ctx))
       case 'report':
         return say(await reportText($, ctx, arg.trim()))
+      case 'pack':
+        return say(await packText($, ctx, arg.trim()))
       case 'topics':
         return say(await topicsText($, ctx, arg.trim()))
       case 'help':
