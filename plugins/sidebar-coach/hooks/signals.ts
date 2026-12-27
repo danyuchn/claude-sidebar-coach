@@ -86,11 +86,11 @@ const SEARCH_TOOLS = new Set(['Grep', 'Glob', 'WebSearch', 'WebFetch'])
 // Verify-type commands: what counts as checking a result, plus what a learner's session runs.
 // Running tests is not read-only, but it is a check.
 const VERIFY_CMD =
-  /(--version|npm (run build|test)|pytest|jest|vitest|cargo test|go test|make test|uv run|py_compile|bash -n|curl .*-[sI]|git\s+(-C\s+\S+\s+)?(status|diff|log)|test -[fedrwx]|grep -[qcl]|wc -[lcw]|python3? (-c|-m|\S+\.py)|npm run \S+|npx (tsc|tsx|eslint|vite|vitest|playwright|jest)|node \S+\.(m?js|ts)|node -e|bash \S+\.sh|cmp -s|diff |open |head |tail |cat )/
+  /(--version|npm (run build|test)|pytest|jest|vitest|cargo test|go test|make test|uv run|py_compile|bash -n|curl .*-[sI]|git\s+(-C\s+\S+\s+)?(status|diff|log)|test -[fedrwx]|grep -[qcl]|wc -[lcw]|python3? (-c|-m|\S+\.py)|npm run \S+|npx (tsc|tsx|eslint|vite|vitest|playwright|jest)|node \S+\.(m?js|ts)|node -e|bash \S+\.sh|cmp -s|diff |open |head |tail |cat |sed -n)/
 const SEARCH_CMD = /(^|[|;&]\s*)(grep|rg|find|ls|fd|mdfind)\s/
 // Hard to undo: deleting, pushing, hard resets, cleaning, sending mail.
 const IRREVERSIBLE_CMD =
-  /(^|[\s;&|(])(rm|rmdir|unlink|shred)\s|git\s+(-C\s+\S+\s+)?(push|clean|reset\s+--hard|branch\s+-D)\b|\b(sendmail|mailx?)\s|\bgog\s+\S*\s*(send|reply|forward)\b|\b(gh\s+(release\s+create|pr\s+merge)|vercel\s+(--prod|deploy))/
+  /(^|[\s;&|(])(rm|rmdir|unlink|shred)\s|\bgit(\.exe)?\s+(-C\s+("[^"]+"|\S+)\s+)?(push|clean|reset\s+--hard|branch\s+-D)\b|\b(sendmail|mailx?)\s|\bgog\s+\S*\s*(send|reply|forward)\b|\b(gh\s+(release\s+create|pr\s+merge)|vercel\s+(--prod|deploy))/
 const IRREVERSIBLE_ANY_SHELL = /\bgog\s+\S*\s*(send|reply|forward)\b|\b(gh\s+(release\s+create|pr\s+merge)|vercel\s+(--prod|deploy))/
 const IRREVERSIBLE_MCP = /(send|delete|remove|trash|publish|deploy)/i
 
@@ -128,43 +128,88 @@ function winStep(raw0: string, bare0: string): WinStep | null {
   return { name, args: bare.slice(quoted !== undefined ? 2 : first.length).trim(), raw, isExpression }
 }
 
-// Splits at separators outside quotes, and opens up $( ) in strings and the text handed to cmd /c or powershell -Command.
-function winSteps(command: string, depth = 0): { steps: WinStep[]; inner: WinStep[]; bare: string } {
-  const text = command.slice(0, WIN_MAX).replace(/\d?>\s?(\$null|&1|nul\b)/gi, ' ')
-  const steps: WinStep[] = []
-  const inner: WinStep[] = []
+// Where a quoted text ends, and where a $( opened at `from` closes; -1 when it never does.
+function quoteEnd(text: string, from: number, quote: string, escape: string): number {
+  for (let j = from; j < text.length; j++) {
+    if (quote === '"' && text[j] === escape) j++
+    else if (text[j] === quote) return j
+  }
+  return -1
+}
+function parenEnd(text: string, from: number): number {
+  let depth = 1
+  for (let j = from; j < text.length; j++) {
+    if (text[j] === '(') depth++
+    else if (text[j] === ')' && --depth === 0) return j
+  }
+  return -1
+}
+
+// cmd puts a command after a condition with no separator: "if exist a del a", "for %f in (*) do del %f".
+const cmdClauses = (t: string) =>
+  t.replace(/\bdo\s+/gi, ' & ').replace(/\bif\s+(?:\/i\s+)?(?:not\s+)?(?:exist\s+(?:"[^"]*"|\S+)|defined\s+\S+|errorlevel\s+\d+|\S+\s*==\s*\S+)\s+/gi, ' & ')
+
+type WinRead = { steps: WinStep[]; opened: WinStep[]; handed: WinStep[]; bare: string; handedBare: string }
+
+// Splits at separators outside quotes. opened: steps inside $( ) in a string. handed: the text given
+// to cmd /c or powershell -Command, which is Windows whatever shell it was typed in.
+function winSteps(command: string, shell: 'powershell' | 'bash', depth = 0): WinRead {
+  const text = command.slice(0, WIN_MAX).replace(/\d?>\s?(?:\$null|&1|nul)(?=[\s;|&)>"']|$)/gi, ' ')
+  const escape = shell === 'bash' ? '\\' : '`'
+  const out: WinRead = { steps: [], opened: [], handed: [], bare: '', handedBare: '' }
   let raw = ''
   let bare = ''
-  let all = ''
-  const open = (t: string) => {
+  const open = (t: string, isHanded: boolean) => {
     if (depth >= 3) return
-    const r = winSteps(t, depth + 1)
-    inner.push(...r.steps, ...r.inner)
-    all += ` ${r.bare} `
+    const r = winSteps(t, 'powershell', depth + 1)
+    if (isHanded) out.handed.push(...r.steps, ...r.opened, ...r.handed)
+    else {
+      out.opened.push(...r.steps, ...r.opened)
+      out.handed.push(...r.handed)
+    }
+    out.handedBare += ` ${isHanded ? r.bare : r.handedBare} `
+    out.bare += ` ${r.bare} `
   }
   const flush = () => {
     const s = winStep(raw, bare)
     raw = ''
     bare = ''
     if (!s) return
-    steps.push(s)
-    const handed = s.name === 'cmd' ? /\s\/{1,2}c\s*(.*)$/i.exec(s.raw) : s.name === 'powershell' || s.name === 'pwsh' ? /\s-c(?:ommand)?(?:\s+|(?=["']))(.*)$/i.exec(s.raw) : null
-    if (handed?.[1]) open(handed[1].replace(/^(["'])(.*)\1$/, '$2'))
+    out.steps.push(s)
+    const isCmd = s.name === 'cmd'
+    const given = isCmd ? /\s\/{1,2}[ck]\s*([\s\S]*)$/i.exec(s.raw) : s.name === 'powershell' || s.name === 'pwsh' ? /\s-c(?:ommand)?(?:\s+|(?=["']))([\s\S]*)$/i.exec(s.raw) : null
+    if (!given?.[1]) return
+    const t = given[1].trim().replace(/^(["'])([\s\S]*)\1$/, '$2').replaceAll(`${escape}"`, '"')
+    open(isCmd ? cmdClauses(t) : t, true)
   }
   for (let i = 0; i < text.length; i++) {
     const ch = text[i] ?? ''
+    if (ch === escape && /["'`\\]/.test(text[i + 1] ?? '')) {
+      if (!/["']/.test(text[i + 1] ?? '')) raw += ch
+      raw += text[i + 1]
+      bare += ' '
+      i++
+      continue
+    }
     if (ch === '"' || ch === "'") {
-      const at = text.indexOf(ch, i + 1)
+      const at = quoteEnd(text, i + 1, ch, escape)
       const end = at < 0 ? text.length : at
       const body = text.slice(i + 1, end)
       raw += ch + body + ch
       bare += '""'
-      all += '""'
-      if (ch === '"') for (const m of body.matchAll(/\$\(([^()]*)\)/g)) open(m[1] ?? '')
+      out.bare += '""'
+      if (ch === '"') {
+        for (let j = body.indexOf('$('); j >= 0; ) {
+          const close = parenEnd(body, j + 2)
+          if (close < 0) break
+          open(body.slice(j + 2, close), false)
+          j = body.indexOf('$(', close)
+        }
+      }
       i = end
       continue
     }
-    all += ch
+    out.bare += ch
     if ('\n;|&{}()'.includes(ch)) flush()
     else {
       raw += ch
@@ -172,7 +217,7 @@ function winSteps(command: string, depth = 0): { steps: WinStep[]; inner: WinSte
     }
   }
   flush()
-  return { steps, inner, bare: all }
+  return out
 }
 
 type ShellFacts = { changed: boolean; verified: boolean; searched: boolean; irreversible: boolean }
@@ -184,7 +229,7 @@ function winFacts(list: WinStep[], bare: string): ShellFacts {
       if (s.args.includes('>')) f.changed = true
       continue
     }
-    if (/(^|\s)-whatif\b/i.test(s.args)) continue // says what it would do, does nothing
+    if (/(^|\s)-whatif\b(?!\s*:\s*\$false)/i.test(s.args)) continue // says what it would do, does nothing
     const git = s.name === 'git' ? s.args.replace(/^-C\s+\S+\s+/, '') : ''
     const isDelete =
       WIN_DESTROY.has(s.name) || GIT_UNDO.test(git) || (s.name === 'robocopy' && /\/(mir|purge)\b/i.test(s.args)) || (/^(foreach-object|foreach|%)$/.test(s.name) && /^(-m\w*\s+)?delete\b/i.test(s.args))
@@ -199,7 +244,7 @@ function winFacts(list: WinStep[], bare: string): ShellFacts {
       (/^(powershell|pwsh)$/.test(s.name) && /\s-file\s/i.test(s.raw))
     )
       f.verified = true
-    const isWrapper = /^(cmd|powershell|pwsh)$/.test(s.name) && /\s(\/{1,2}c|-c(ommand)?)(?=[\s"'])/i.test(s.raw) // judged by what it was handed
+    const isWrapper = /^(cmd|powershell|pwsh)$/.test(s.name) && /\s(\/{1,2}[ck]|-c(ommand)?)(?=[\s"'])/i.test(s.raw) // judged by what it was handed
     const isLoop = /^(foreach-object|foreach|%)$/.test(s.name) && s.args === '' // judged by the block after it
     const isLook = WIN_LOOK.has(s.name) || /^get-(?!credential)\w+$/.test(s.name) || GIT_LOOK.test(git)
     if (s.args.includes('>') || !(isLook || isWrapper || isLoop)) f.changed = true
@@ -214,8 +259,8 @@ function shellFacts(tool: string, command: string, isReadOnly: boolean): ShellFa
   const isPowerShell = tool === 'PowerShell'
   const base = { verified: VERIFY_CMD.test(command), searched: SEARCH_CMD.test(command) }
   if (isPowerShell) {
-    const w = winSteps(command)
-    const f = winFacts([...w.steps, ...w.inner], w.bare)
+    const w = winSteps(command, 'powershell')
+    const f = winFacts([...w.steps, ...w.opened, ...w.handed], w.bare)
     return {
       changed: f.changed && !isReadOnly,
       verified: f.verified || base.verified,
@@ -224,8 +269,8 @@ function shellFacts(tool: string, command: string, isReadOnly: boolean): ShellFa
     }
   }
   // Bash on Windows: only what was handed to cmd or PowerShell is read as Windows commands.
-  const w = CALLS_WINDOWS_SHELL.test(command) ? winSteps(command) : null
-  const f = w?.inner.length ? winFacts(w.inner, w.bare) : null
+  const w = CALLS_WINDOWS_SHELL.test(command) ? winSteps(command, 'bash') : null
+  const f = w?.handed.length ? winFacts(w.handed, w.handedBare) : null
   return {
     changed: !isReadOnly,
     verified: base.verified || f?.verified === true,

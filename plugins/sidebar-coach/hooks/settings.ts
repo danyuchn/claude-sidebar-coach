@@ -9,6 +9,7 @@ export type Settings = {
   muted: Record<RuleId, number> // epoch ms it ends; 0: until turned back on
   paused: number | null
   topics?: boolean // off unless the learner turned it on
+  topicsGen?: number // goes up each time topics are turned off: a phrase from before then is never kept
 }
 export type Op = { op: 'mute' | 'unmute' | 'only' | 'pause' | 'resume' | 'none'; rules: RuleId[]; days: number }
 export type RuleName = { id: RuleId; name: string }

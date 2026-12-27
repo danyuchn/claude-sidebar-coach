@@ -171,3 +171,29 @@ test('long or odd commands stay fast', () => {
   }
   expect(Date.now() - started).toBeLessThan(1500)
 })
+
+test('deletes behind escapes, nesting, several lines and cmd clauses are still seen', () => {
+  all(
+    [
+      'Remove-Item a.md -WhatIf:$false',
+      'Write-Output "a`"b"; Remove-Item secret.md',
+      'Write-Output "$([io.file]::delete(\'secret.md\'))"',
+      'Write-Output "$(if (Test-Path a.md) { Remove-Item a.md })"',
+      'powershell -Command "\nRemove-Item -Recurse -Force .\\build\n"',
+      'cmd /c "if exist a.md del a.md"',
+      'cmd /c "for %f in (*.tmp) do del %f"',
+      'cmd /k "del a.md"',
+    ],
+    c => ps(c).irreversible && ps(c).changed,
+    'missed',
+  )
+  all(["echo don\\'t && cmd /c \"del secret.md\"", 'powershell -Command "\nRemove-Item -Recurse .\\build\n"', 'cmd /k "del a.md"', 'powershell -Command "Remove-Item \\"a b.md\\""'], c => bash(c).irreversible, 'missed in Bash')
+})
+
+test('plain Bash that only mentions cmd is not read as Windows, and only the real null device is dropped', () => {
+  expect(bash('echo "see cmd: $(type foo)"').verifyAfterWrite).toBe(false)
+  expect(bash('echo "see cmd: $(start)"').verifyAfterWrite).toBe(false)
+  expect(ps('Get-Content a.md > nul.txt').changed).toBe(true)
+  expect(ps('Get-Content a.md > $null2').changed).toBe(true)
+  expect(ps('cmd /c "dir > nul"').changed).toBe(false)
+})
